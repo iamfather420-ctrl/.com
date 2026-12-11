@@ -1,0 +1,6 @@
+{
+  "name": "SOLVEX — The Infinite Space Solution Engine",
+  "description": "Official public business headquarters and commercial marketplace for SOLVEX — The Infinite Space Solution Engine. Problems are obsolete.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

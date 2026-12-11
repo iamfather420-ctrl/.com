@@ -1,0 +1,356 @@
+import { FormEvent, useState } from 'react';
+import { Info, AlertCircle } from 'lucide-react';
+
+const INQUIRY_TYPES = [
+  'General business inquiry',
+  'Partnership inquiry',
+  'Commercial inquiry',
+  'Marketplace inquiry',
+] as const;
+
+type InquiryType = (typeof INQUIRY_TYPES)[number];
+
+interface FormErrors {
+  name?: string;
+  email?: string;
+  inquiryType?: string;
+  message?: string;
+}
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+export function ContactSection() {
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [inquiryType, setInquiryType] = useState<InquiryType>(
+    'General business inquiry'
+  );
+  const [message, setMessage] = useState('');
+  // Hidden honeypot field for automated bot filtering
+  const [companyWebsiteTrap, setCompanyWebsiteTrap] = useState('');
+
+  const [errors, setErrors] = useState<FormErrors>({});
+  const [validationState, setValidationState] = useState<
+    'idle' | 'validated_unconnected' | 'blocked'
+  >('idle');
+
+  const validate = (): FormErrors => {
+    const nextErrors: FormErrors = {};
+    const trimmedName = name.trim();
+    const trimmedEmail = email.trim();
+    const trimmedMessage = message.trim();
+
+    if (trimmedName.length < 2) {
+      nextErrors.name = 'Please enter your name (at least 2 characters).';
+    } else if (trimmedName.length > 120) {
+      nextErrors.name = 'Name must be 120 characters or fewer.';
+    }
+
+    if (!trimmedEmail) {
+      nextErrors.email = 'Please enter a valid business email address.';
+    } else if (trimmedEmail.length > 254 || !EMAIL_PATTERN.test(trimmedEmail)) {
+      nextErrors.email = 'Please enter a properly formatted email address.';
+    }
+
+    if (!INQUIRY_TYPES.includes(inquiryType)) {
+      nextErrors.inquiryType = 'Please select a valid inquiry type.';
+    }
+
+    if (trimmedMessage.length < 15) {
+      nextErrors.message =
+        'Please provide at least 15 characters describing your inquiry.';
+    } else if (trimmedMessage.length > 3000) {
+      nextErrors.message = 'Message must be 3,000 characters or fewer.';
+    }
+
+    return nextErrors;
+  };
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (companyWebsiteTrap.trim().length > 0) {
+      setValidationState('blocked');
+      return;
+    }
+
+    const nextErrors = validate();
+    setErrors(nextErrors);
+
+    if (Object.keys(nextErrors).length > 0) {
+      setValidationState('idle');
+      return;
+    }
+
+    // Honest static frontend behavior: inputs validated without faking remote delivery or storage
+    setValidationState('validated_unconnected');
+  };
+
+  return (
+    <section
+      id="contact"
+      aria-labelledby="contact-heading"
+      className="relative border-t border-white/10 bg-[#050608]/45 py-24 sm:py-28"
+    >
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="grid gap-12 lg:grid-cols-12 lg:items-start">
+          {/* Left Column: Public Contact Scope & Domain Separation */}
+          <div className="rounded-xl border border-white/10 bg-[#06090F]/82 p-6 backdrop-blur-md sm:p-8 lg:col-span-5">
+            <p className="text-sm font-medium text-cyan-400">Public Contact</p>
+            <h2
+              id="contact-heading"
+              className="mt-3 text-3xl font-semibold tracking-tight text-white sm:text-4xl"
+            >
+              Commercial & business inquiries.
+            </h2>
+            <p className="mt-4 text-base leading-7 text-slate-200">
+              Use this public inquiry form for general business communication,
+              commercial questions, partnership discussions, or SOLVEX marketplace
+              inquiries.
+            </p>
+
+            <div className="mt-8 space-y-4 rounded-xl border border-white/10 bg-[#0A0E15]/90 p-5">
+              <div>
+                <h3 className="text-sm font-semibold text-white">
+                  Environment Boundary
+                </h3>
+                <p className="mt-2 text-sm leading-6 text-slate-300">
+                  This contact channel serves public business communication on{' '}
+                  <span className="font-mono text-slate-100">uarefake.com</span> only. It
+                  is completely separate from the protected operational terminal at{' '}
+                  <span className="font-mono text-cyan-300">uarefake.space</span> and
+                  does not accept operational problem execution requests.
+                </p>
+              </div>
+
+              <div className="border-t border-white/10 pt-4">
+                <h3 className="text-sm font-semibold text-white">
+                  Frontend Form — Awaiting Delivery Integration
+                </h3>
+                <p className="mt-2 text-sm leading-6 text-slate-300">
+                  This public inquiry interface is a frontend demonstration awaiting
+                  backend storage and email delivery integration. Input validation runs
+                  locally in your browser, and no inquiry is transmitted, stored, or
+                  received from this page yet.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Right Column: Validated Business Inquiry Form */}
+          <div className="rounded-xl border border-white/12 bg-[#0A0E15]/88 p-6 backdrop-blur-md sm:p-8 lg:col-span-7">
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-4">
+              <p className="text-sm font-semibold text-white">
+                Public Business Inquiry Form
+              </p>
+              <p className="font-mono text-xs text-slate-400">
+                Awaiting delivery integration · Local validation only
+              </p>
+            </div>
+            <form onSubmit={handleSubmit} noValidate className="space-y-5">
+              {/* Honeypot anti-spam field */}
+              <div className="sr-only" aria-hidden="true">
+                <label htmlFor="contact-website-trap">Leave this field blank</label>
+                <input
+                  id="contact-website-trap"
+                  type="text"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={companyWebsiteTrap}
+                  onChange={(event) => setCompanyWebsiteTrap(event.target.value)}
+                />
+              </div>
+
+              <div className="grid gap-5 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="contact-name"
+                    className="block text-sm font-medium text-slate-200"
+                  >
+                    Name
+                  </label>
+                  <input
+                    id="contact-name"
+                    name="name"
+                    type="text"
+                    required
+                    maxLength={120}
+                    autoComplete="name"
+                    value={name}
+                    onChange={(event) => {
+                      setName(event.target.value);
+                      if (errors.name) setErrors((prev) => ({ ...prev, name: undefined }));
+                    }}
+                    aria-invalid={Boolean(errors.name)}
+                    aria-describedby={errors.name ? 'contact-name-error' : undefined}
+                    placeholder="Your full name"
+                    className="mt-2 block min-h-[44px] w-full rounded-md border border-white/15 bg-[#06090F] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 transition-colors focus:border-cyan-400 focus:outline-none"
+                  />
+                  {errors.name && (
+                    <p
+                      id="contact-name-error"
+                      className="mt-1.5 text-xs text-rose-400"
+                    >
+                      {errors.name}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="contact-email"
+                    className="block text-sm font-medium text-slate-200"
+                  >
+                    Email
+                  </label>
+                  <input
+                    id="contact-email"
+                    name="email"
+                    type="email"
+                    required
+                    maxLength={254}
+                    autoComplete="email"
+                    value={email}
+                    onChange={(event) => {
+                      setEmail(event.target.value);
+                      if (errors.email) setErrors((prev) => ({ ...prev, email: undefined }));
+                    }}
+                    aria-invalid={Boolean(errors.email)}
+                    aria-describedby={errors.email ? 'contact-email-error' : undefined}
+                    placeholder="name@company.com"
+                    className="mt-2 block min-h-[44px] w-full rounded-md border border-white/15 bg-[#06090F] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 transition-colors focus:border-cyan-400 focus:outline-none"
+                  />
+                  {errors.email && (
+                    <p
+                      id="contact-email-error"
+                      className="mt-1.5 text-xs text-rose-400"
+                    >
+                      {errors.email}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="contact-inquiry-type"
+                  className="block text-sm font-medium text-slate-200"
+                >
+                  Inquiry Type
+                </label>
+                <select
+                  id="contact-inquiry-type"
+                  name="inquiryType"
+                  value={inquiryType}
+                  onChange={(event) =>
+                    setInquiryType(event.target.value as InquiryType)
+                  }
+                  className="mt-2 block min-h-[44px] w-full rounded-md border border-white/15 bg-[#06090F] px-3.5 py-2.5 text-sm text-white transition-colors focus:border-cyan-400 focus:outline-none"
+                >
+                  {INQUIRY_TYPES.map((type) => (
+                    <option key={type} value={type} className="bg-[#0A0E15] text-white">
+                      {type}
+                    </option>
+                  ))}
+                </select>
+                {errors.inquiryType && (
+                  <p className="mt-1.5 text-xs text-rose-400">{errors.inquiryType}</p>
+                )}
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="contact-message"
+                    className="block text-sm font-medium text-slate-200"
+                  >
+                    Message
+                  </label>
+                  <span className="font-mono text-xs text-slate-500 tabular-nums">
+                    {message.length} / 3000
+                  </span>
+                </div>
+                <textarea
+                  id="contact-message"
+                  name="message"
+                  rows={5}
+                  required
+                  maxLength={3000}
+                  value={message}
+                  onChange={(event) => {
+                    setMessage(event.target.value);
+                    if (errors.message) {
+                      setErrors((prev) => ({ ...prev, message: undefined }));
+                    }
+                  }}
+                  aria-invalid={Boolean(errors.message)}
+                  aria-describedby={
+                    errors.message ? 'contact-message-error' : undefined
+                  }
+                  placeholder="Describe your business, partnership, commercial, or marketplace inquiry."
+                  className="mt-2 block w-full rounded-md border border-white/15 bg-[#06090F] px-3.5 py-3 text-sm leading-6 text-white placeholder:text-slate-500 transition-colors focus:border-cyan-400 focus:outline-none"
+                />
+                {errors.message && (
+                  <p
+                    id="contact-message-error"
+                    className="mt-1.5 text-xs text-rose-400"
+                  >
+                    {errors.message}
+                  </p>
+                )}
+              </div>
+
+              {/* Honest Validation Feedback (Never Claims Delivery or Receipt) */}
+              {validationState === 'validated_unconnected' && (
+                <div
+                  role="status"
+                  className="flex items-start gap-3 rounded-lg border border-cyan-500/35 bg-cyan-950/20 p-4 text-sm text-slate-200"
+                >
+                  <Info
+                    className="mt-0.5 h-5 w-5 shrink-0 text-cyan-400"
+                    aria-hidden="true"
+                  />
+                  <div>
+                    <p className="font-semibold text-white">
+                      Input format validated locally — inquiry not sent or received.
+                    </p>
+                    <p className="mt-1 text-xs leading-5 text-slate-300">
+                      This frontend inquiry form is awaiting delivery integration. Your
+                      fields passed local browser validation, but no message has been
+                      transmitted, stored, or delivered to SOLVEX.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {validationState === 'blocked' && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-3 rounded-lg border border-amber-500/35 bg-amber-950/25 p-4 text-sm text-amber-200"
+                >
+                  <AlertCircle
+                    className="mt-0.5 h-5 w-5 shrink-0 text-amber-400"
+                    aria-hidden="true"
+                  />
+                  <p>Submission could not be processed. Please review your entry.</p>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
+                <p className="text-xs text-slate-400">
+                  Local validation preview · Delivery integration pending
+                </p>
+                <button
+                  type="submit"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white whitespace-nowrap shrink-0 transition-colors duration-150 hover:bg-blue-500"
+                >
+                  Validate Inquiry Locally
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
