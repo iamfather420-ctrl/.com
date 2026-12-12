@@ -1,0 +1,24 @@
+name: Public Inquiry Live API Smoke
+on:
+  push:
+    branches:
+      - test/public-inquiry-live-smoke-20261212
+    paths:
+      - '.github/workflows/public-inquiry-live-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Submit synthetic inquiry through the public CORS endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          RESPONSE="$(curl --retry 5 --retry-delay 15 --retry-all-errors --max-time 90 -sS -X POST 'https://solvex-kinetic-120-clone.onrender.com/public/inquiries' \
+            -H 'Origin: https://uarefake.com' \
+            -H 'Content-Type: application/json' \
+            -H 'Accept: application/json' \
+            --data '{"name":"SOLVEX Live Smoke Test","email":"solvex-live-smoke-20261212@example.invalid","inquiryType":"General business inquiry","message":"Automated end-to-end smoke test of the public business inquiry path.","website":""}')"
+          echo "$RESPONSE"
+          node -e 'const r=JSON.parse(process.argv[1]); if(r.accepted!==true || r.state!=="RECEIVED" || !r.inquiryId) process.exit(1); console.log("PUBLIC_INQUIRY_LIVE_SMOKE_PASSED",r.inquiryId);' "$RESPONSE"
