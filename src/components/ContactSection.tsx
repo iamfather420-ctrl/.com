@@ -30,8 +30,9 @@ export function ContactSection() {
   const [companyWebsiteTrap, setCompanyWebsiteTrap] = useState('');
 
   const [errors, setErrors] = useState<FormErrors>({});
+  const [inquiryId, setInquiryId] = useState('');
   const [validationState, setValidationState] = useState<
-    'idle' | 'validated_unconnected' | 'blocked'
+    'idle' | 'sending' | 'sent' | 'failed' | 'blocked'
   >('idle');
 
   const validate = (): FormErrors => {
@@ -66,7 +67,7 @@ export function ContactSection() {
     return nextErrors;
   };
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     if (companyWebsiteTrap.trim().length > 0) {
@@ -82,8 +83,25 @@ export function ContactSection() {
       return;
     }
 
-    // Honest static frontend behavior: inputs validated without faking remote delivery or storage
-    setValidationState('validated_unconnected');
+    setValidationState('sending');
+    setInquiryId('');
+    try {
+      const response = await fetch('https://solvex-kinetic-120-clone.onrender.com/public/inquiries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ name: name.trim(), email: email.trim(), inquiryType, message: message.trim(), website: companyWebsiteTrap }),
+        cache: 'no-store',
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || payload?.accepted !== true) {
+        throw new Error(payload?.state === 'RATE_LIMITED' ? 'Please wait a minute before sending another inquiry.' : 'The inquiry could not be delivered. Please try again shortly.');
+      }
+      setInquiryId(typeof payload.inquiryId === 'string' ? payload.inquiryId : '');
+      setValidationState('sent');
+    } catch (error) {
+      console.error('[PUBLIC-INQUIRY] submission failed', error);
+      setValidationState('failed');
+    }
   };
 
   return (
@@ -125,13 +143,11 @@ export function ContactSection() {
 
               <div className="border-t border-white/10 pt-4">
                 <h3 className="text-sm font-semibold text-white">
-                  Frontend Form — Awaiting Delivery Integration
+                  Public Inquiry Intake
                 </h3>
                 <p className="mt-2 text-sm leading-6 text-slate-300">
-                  This public inquiry interface is a frontend demonstration awaiting
-                  backend storage and email delivery integration. Input validation runs
-                  locally in your browser, and no inquiry is transmitted, stored, or
-                  received from this page yet.
+                  Submissions are securely stored for business review through the SOLVEX
+                  intake service. This channel is separate from operational problem execution.
                 </p>
               </div>
             </div>
@@ -144,7 +160,7 @@ export function ContactSection() {
                 Public Business Inquiry Form
               </p>
               <p className="font-mono text-xs text-slate-400">
-                Awaiting delivery integration · Local validation only
+                Secure public intake · Business review
               </p>
             </div>
             <form onSubmit={handleSubmit} noValidate className="space-y-5">
@@ -301,7 +317,7 @@ export function ContactSection() {
               </div>
 
               {/* Honest Validation Feedback (Never Claims Delivery or Receipt) */}
-              {validationState === 'validated_unconnected' && (
+              {validationState === 'sent' && (
                 <div
                   role="status"
                   className="flex items-start gap-3 rounded-lg border border-cyan-500/35 bg-cyan-950/20 p-4 text-sm text-slate-200"
@@ -312,14 +328,20 @@ export function ContactSection() {
                   />
                   <div>
                     <p className="font-semibold text-white">
-                      Input format validated locally — inquiry not sent or received.
+                      Business inquiry received.
                     </p>
                     <p className="mt-1 text-xs leading-5 text-slate-300">
-                      This frontend inquiry form is awaiting delivery integration. Your
-                      fields passed local browser validation, but no message has been
-                      transmitted, stored, or delivered to SOLVEX.
+                      Your inquiry has been stored for business review. This receipt confirms
+                      intake only; it does not start operational execution or authorize a purchase.
                     </p>
                   </div>
+                  {inquiryId && <p className="mt-2 break-all font-mono text-xs text-cyan-300">Receipt: {inquiryId}</p>}
+                </div>
+              )}
+
+              {validationState === 'failed' && (
+                <div role="alert" className="rounded-lg border border-rose-500/35 bg-rose-950/20 p-4 text-sm text-rose-200">
+                  Inquiry delivery is temporarily unavailable. Your message was not confirmed as received. Please try again.
                 </div>
               )}
 
@@ -338,13 +360,13 @@ export function ContactSection() {
 
               <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
                 <p className="text-xs text-slate-400">
-                  Local validation preview · Delivery integration pending
+                  Your inquiry is routed to the SOLVEX business intake service.
                 </p>
                 <button
                   type="submit"
                   className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white whitespace-nowrap shrink-0 transition-colors duration-150 hover:bg-blue-500"
                 >
-                  Validate Inquiry Locally
+                  {validationState === 'sending' ? 'Sending Inquiry…' : 'Send Business Inquiry'}
                 </button>
               </div>
             </form>
