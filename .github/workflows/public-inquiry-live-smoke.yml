@@ -15,6 +15,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          PREFLIGHT="$(curl --max-time 60 -sS -D - -o /dev/null -X OPTIONS 'https://solvex-kinetic-120-clone.onrender.com/public/inquiries' \\
+            -H 'Origin: https://uarefake.com' \\
+            -H 'Access-Control-Request-Method: POST' \\
+            -H 'Access-Control-Request-Headers: content-type')"
+          echo "$PREFLIGHT"
+          printf '%s' "$PREFLIGHT" | grep -qi '204 No Content'
+          printf '%s' "$PREFLIGHT" | grep -qi 'Access-Control-Allow-Origin: https://uarefake.com'
+          echo "PUBLIC_INQUIRY_CORS_PREFLIGHT_PASSED"
           RESPONSE="$(curl --retry 5 --retry-delay 15 --retry-all-errors --max-time 90 -sS -X POST 'https://solvex-kinetic-120-clone.onrender.com/public/inquiries' \
             -H 'Origin: https://uarefake.com' \
             -H 'Content-Type: application/json' \
