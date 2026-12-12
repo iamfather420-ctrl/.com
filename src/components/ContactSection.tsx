@@ -364,7 +364,8 @@ export function ContactSection() {
                 </p>
                 <button
                   type="submit"
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white whitespace-nowrap shrink-0 transition-colors duration-150 hover:bg-blue-500"
+                  disabled={validationState === 'sending'}
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white whitespace-nowrap shrink-0 transition-colors duration-150 hover:bg-blue-500 disabled:cursor-wait disabled:opacity-60"
                 >
                   {validationState === 'sending' ? 'Sending Inquiry…' : 'Send Business Inquiry'}
                 </button>
