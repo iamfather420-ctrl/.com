@@ -178,12 +178,12 @@ export default function App() {
                   </a>
 
                   <a
-                    href="https://uarefake.space/"
+                    href="https://uarefake.space/intake"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-cyan-400/45 bg-cyan-950/55 px-5 py-3 text-sm font-semibold text-cyan-100 whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-cyan-300 hover:bg-cyan-900/65"
                   >
-                    Open the SOLVEX Terminal
+                    Submit a Business Problem
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </a>
 
