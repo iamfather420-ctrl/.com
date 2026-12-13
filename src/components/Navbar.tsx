@@ -6,6 +6,7 @@ interface NavbarProps {
 }
 
 const TERMINAL_URL = 'https://uarefake.space';
+const WORKSPACE_URL = 'https://uarefake.space/workspace';
 
 const NAV_LINKS = [
   { label: 'Home', href: '#home' },
@@ -83,6 +84,14 @@ export function Navbar({ activeSection }: NavbarProps) {
             Open Terminal
           </a>
           <a
+            href={WORKSPACE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hidden xl:inline-flex items-center justify-center rounded-md border border-white/20 bg-[#0A0E16]/85 px-4 py-2 text-sm font-semibold text-white whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-cyan-400/50 hover:bg-[#0F1521]"
+          >
+            Customer Workspace
+          </a>
+          <a
             href="#marketplace"
             onClick={handleLinkClick}
             className="hidden sm:inline-flex items-center justify-center rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white whitespace-nowrap shrink-0 transition-colors duration-150 hover:bg-blue-500"
@@ -128,6 +137,15 @@ export function Navbar({ activeSection }: NavbarProps) {
               className="mt-3 flex min-h-[44px] items-center justify-center rounded-md border border-cyan-400/40 bg-cyan-950/50 px-4 py-2.5 text-sm font-semibold text-cyan-200 transition-colors hover:bg-cyan-900/60"
             >
               Open SOLVEX Terminal
+            </a>
+            <a
+              href={WORKSPACE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={handleLinkClick}
+              className="flex min-h-[44px] items-center justify-center rounded-md border border-white/20 bg-[#0A0E16]/85 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:border-cyan-400/50 hover:bg-[#0F1521]"
+            >
+              Customer Workspace
             </a>
             <a
               href="#marketplace"
