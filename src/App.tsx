@@ -176,6 +176,25 @@ export default function App() {
                   >
                     Explore the Architecture
                   </a>
+
+                  <a
+                    href="https://uarefake.space/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-cyan-400/45 bg-cyan-950/55 px-5 py-3 text-sm font-semibold text-cyan-100 whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-cyan-300 hover:bg-cyan-900/65"
+                  >
+                    Open the SOLVEX Terminal
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </a>
+
+                  <a
+                    href="https://uarefake.space/guest-preview"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[44px] items-center justify-center px-3 py-3 text-sm font-medium text-cyan-300 whitespace-nowrap shrink-0 transition-colors duration-150 hover:text-cyan-200"
+                  >
+                    Enter as Guest
+                  </a>
                 </div>
               </div>
 
