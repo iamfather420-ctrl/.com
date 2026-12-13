@@ -5,6 +5,8 @@ interface NavbarProps {
   activeSection: string;
 }
 
+const TERMINAL_URL = 'https://uarefake.space';
+
 const NAV_LINKS = [
   { label: 'Home', href: '#home' },
   { label: 'About SOLVEX', href: '#about' },
@@ -73,6 +75,14 @@ export function Navbar({ activeSection }: NavbarProps) {
         {/* Zone 3: Single Primary Marketplace CTA (Desktop) & Mobile Menu Button */}
         <div className="flex items-center gap-3 shrink-0">
           <a
+            href={TERMINAL_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hidden lg:inline-flex items-center justify-center rounded-md border border-cyan-400/40 bg-cyan-950/50 px-4 py-2 text-sm font-semibold text-cyan-200 whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-cyan-300 hover:bg-cyan-900/60"
+          >
+            Open Terminal
+          </a>
+          <a
             href="#marketplace"
             onClick={handleLinkClick}
             className="hidden sm:inline-flex items-center justify-center rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white whitespace-nowrap shrink-0 transition-colors duration-150 hover:bg-blue-500"
@@ -110,6 +120,15 @@ export function Navbar({ activeSection }: NavbarProps) {
                 {link.label}
               </a>
             ))}
+            <a
+              href={TERMINAL_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={handleLinkClick}
+              className="mt-3 flex min-h-[44px] items-center justify-center rounded-md border border-cyan-400/40 bg-cyan-950/50 px-4 py-2.5 text-sm font-semibold text-cyan-200 transition-colors hover:bg-cyan-900/60"
+            >
+              Open SOLVEX Terminal
+            </a>
             <a
               href="#marketplace"
               onClick={handleLinkClick}
