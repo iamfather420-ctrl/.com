@@ -4,7 +4,7 @@ on:
     branches:
       - feat/public-business-inquiry-form-delivery-20261212
     paths:
-      - 'src/components/ContactSection.tsx'
+      - 'src/**'
       - 'package.json'
       - 'vite.config.ts'
       - '.github/workflows/public-inquiry-ui.yml'
