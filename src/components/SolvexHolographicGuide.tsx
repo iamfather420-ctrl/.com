@@ -1,6 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import {
-  MessageCircle,
   Mic,
   Pause,
   Play,
@@ -222,7 +221,7 @@ export function SolvexHolographicGuide({
       window.clearTimeout(fallbackTimer);
       if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     };
-  }, [activeStep, isTouring, isPaused, isOpen, voiceEnabled]);
+  }, [activeStep, isTouring, isOpen, voiceEnabled]);
 
   useEffect(() => {
     const handleManualInput = (event: Event) => {
