@@ -25,31 +25,32 @@ type PoseKey =
   | 'present'
   | 'listen';
 
-// Pixel-verified lip seam X & Y coordinates in WebGL UV space for all 10 896x1200 Daisy portraits
-const POSE_MOUTH_X: Record<PoseKey, number> = {
-  welcome: 0.504,
-  touch: 0.504,
-  point: 0.502,
-  pointLook: 0.4622,
-  sidewaysPoint: 0.4621,
-  lookLeft: 0.4531,
-  lookRight: 0.5346,
-  walk: 0.504,
-  present: 0.504,
-  listen: 0.504,
+// Visually-verified exact lip seam (X, Y) & perspective lip width scale in WebGL UV space for all 10 896x1200 Daisy portraits
+const POSE_MOUTH_GEOM: Record<PoseKey, [number, number, number]> = {
+  welcome: [0.504, 0.845, 0.96],
+  touch: [0.505, 0.845, 0.96],
+  point: [0.504, 0.842, 0.94],
+  pointLook: [0.457, 0.843, 0.62],
+  sidewaysPoint: [0.452, 0.842, 0.52],
+  lookLeft: [0.451, 0.851, 0.56],
+  lookRight: [0.547, 0.848, 0.6],
+  walk: [0.504, 0.844, 0.92],
+  present: [0.504, 0.842, 0.92],
+  listen: [0.505, 0.843, 0.92],
 };
 
-const POSE_MOUTH_Y: Record<PoseKey, number> = {
-  welcome: 0.8442,
-  touch: 0.8442,
-  point: 0.841,
-  pointLook: 0.8433,
-  sidewaysPoint: 0.8417,
-  lookLeft: 0.85,
-  lookRight: 0.8475,
-  walk: 0.841,
-  present: 0.841,
-  listen: 0.841,
+// Visually-verified exact left & right glowing violet pupil centers (lx, ly, rx, ry) per pose
+const POSE_EYE_GEOM: Record<PoseKey, [number, number, number, number]> = {
+  welcome: [0.479, 0.881, 0.531, 0.881],
+  touch: [0.48, 0.881, 0.532, 0.881],
+  point: [0.479, 0.88, 0.531, 0.88],
+  pointLook: [0.442, 0.88, 0.484, 0.88],
+  sidewaysPoint: [0.443, 0.879, 0.478, 0.879],
+  lookLeft: [0.439, 0.886, 0.477, 0.885],
+  lookRight: [0.52, 0.882, 0.558, 0.883],
+  walk: [0.479, 0.88, 0.531, 0.88],
+  present: [0.479, 0.88, 0.531, 0.88],
+  listen: [0.48, 0.881, 0.532, 0.881],
 };
 
 // 1 = source portrait already shows natural photographic upper teeth (welcome/touch)
@@ -159,12 +160,12 @@ function resolvePoseKey(
 }
 
 /**
- * Grounded Rigid-Frame Human Hologram Vertex Shader:
- * - Zero watery/rubbery mesh warping: torso, ribcage, arms, and skull stay anatomically solid!
- * - Subtle, natural ribcage breathing (barely perceptible, never liquefied)
- * - Clean rigid-skull head turn toward screen taps + crisp speaking head nods
- * - Subtle grounded jaw hinge micro-drop synced strictly to real spoken words
- * - Clean, non-overlapping lower-leg stepping strictly below the thighs when scrolling/walking
+ * Grounded Rigid-Head Unified Human Hologram Vertex Shader:
+ * - Neck, jaw, face, eyes, daisy, and skull stay 100% RIGID (zero neck kinking or coarse vertex chin jitter!)
+ * - Organic upper-body sway pivots smoothly at the mid-torso so head + shoulders + neck move as one living frame
+ * - Subtle, natural ribcage breathing
+ * - Spring-damped hair physics restricted strictly to Daisy's free-flowing lavender hair plume
+ * - Crisp, non-overlapping lower-leg stepping strictly below the thighs coupled 1:1 to real scroll pixels
  */
 const HOLO_KINEMATIC_VERT = /* glsl */ `
   uniform float uTime;
@@ -172,10 +173,8 @@ const HOLO_KINEMATIC_VERT = /* glsl */ `
   uniform float uWalkBlend;
   uniform float uWalkPhase;
   uniform float uWalkDir;
-  uniform float uJawOpen;
   uniform float uVocalEnergy;
   uniform float uMouthX;
-  uniform float uLookX;
   uniform float uLookY;
   uniform float uHeadTilt;
   uniform vec2 uHairMotion;
@@ -201,57 +200,46 @@ const HOLO_KINEMATIC_VERT = /* glsl */ `
 
     if (uReducedMotion < 0.5) {
       // Plane dimensions: PlaneGeometry(1.56, 2.08) -> x in [-0.78, 0.78], y in [-1.04, 1.04]
-      vec2 upperSpinePivot = vec2(0.0, (0.76 - 0.5) * 2.08);
+      vec2 torsoPivot = vec2(0.0, (0.58 - 0.5) * 2.08);
       vec2 leftKneePivot = vec2((0.468 - 0.5) * 1.56, (0.39 - 0.5) * 2.08);
       vec2 rightKneePivot = vec2((0.532 - 0.5) * 1.56, (0.39 - 0.5) * 2.08);
 
-      // 1. Subtle, natural human breathing (chest expands gently; shoulders lift minimally)
+      // 1. Subtle, natural human breathing (chest expands gently; upper frame lifts uniformly)
       float chestW = exp(-pow((uv.y - 0.675) / 0.085, 2.0)) * exp(-pow((uv.x - 0.504) / 0.14, 2.0));
-      pos.z += chestW * (uBreath * 0.015);
-      pos.y += smoothstep(0.60, 0.80, uv.y) * uBreath * 0.005;
+      pos.z += chestW * (uBreath * 0.014);
+      pos.y += smoothstep(0.56, 0.76, uv.y) * uBreath * 0.0045;
 
-      // 2. Smooth Anatomically Grounded Upper-Body & Head Micro-Motion (ZERO neck shearing or kinking!)
-      // All real 3D head/body turns use true multi-angle portraits + whole-rig 3D rotation,
-      // while the vertex shader only applies whisper-gentle organic speaking nod & micro-sway from the upper spine.
-      float gentleSpineW = smoothstep(0.72, 0.86, uv.y);
-      float subtleTilt = uHeadTilt * 0.018;
-      pos.xy = mix(pos.xy, rotate2D(pos.xy, upperSpinePivot, subtleTilt), gentleSpineW);
-      pos.z += gentleSpineW * (uv.y - 0.80) * (uLookY * 0.06 + uVocalEnergy * 0.025);
+      // 2. Unified Rigid Upper-Body & Head Sway (1.0 across entire collar, neck, jaw, face & skull = ZERO neck warping!)
+      float upperBodyW = smoothstep(0.56, 0.76, uv.y);
+      float subtleSway = uHeadTilt * 0.014;
+      pos.xy = mix(pos.xy, rotate2D(pos.xy, torsoPivot, subtleSway), upperBodyW);
+      pos.z += upperBodyW * max(0.0, uv.y - 0.76) * (uLookY * 0.045 + uVocalEnergy * 0.018);
 
-      // Clean subtle jaw-hinge vertical micro-drop locked to the active pose's exact mouth X
-      float chinW = exp(-pow((uv.x - uMouthX) / 0.028, 2.0))
-        * smoothstep(0.848, 0.834, uv.y)
-        * smoothstep(0.808, 0.824, uv.y);
-      pos.y -= chinW * uJawOpen * 0.010;
+      // 3. Natural Spring-Damped Flowing Hair Bounce & Sway strictly on Daisy's free-flowing lavender hair plume!
+      // Strictly excludes her entire face, jaw, neck, shoulders, and daisy flower so hair never tugs on her head.
+      float headSolidZone = exp(-pow((uv.x - uMouthX) / 0.095, 2.0)) * exp(-pow((uv.y - 0.865) / 0.075, 2.0));
+      float mainHairPlume = smoothstep(0.565, 0.665, uv.x) * smoothstep(0.85, 0.73, uv.x)
+        * smoothstep(0.67, 0.76, uv.y) * smoothstep(0.96, 0.88, uv.y);
+      float crownWisps = smoothstep(0.935, 0.975, uv.y) * smoothstep(0.39, 0.48, uv.x) * smoothstep(0.64, 0.55, uv.x);
+      float tipFreedom = smoothstep(0.56, 0.77, uv.x);
+      float hairBounceMask = clamp(mainHairPlume * (0.42 + 0.58 * tipFreedom) + crownWisps * 0.22, 0.0, 1.0)
+        * (1.0 - headSolidZone);
 
-      // 3. Natural Spring-Damped Flowing Hair Bounce & Sway strictly on Daisy's flowing lavender hair plume!
-      // Anchored smoothly near her crown/ear (x ~ 0.56) and flexing naturally out to the free-floating tips (x ~ 0.80),
-      // while keeping her entire face, neck, shoulders, and daisy flower 100% untouched!
-      float faceHeadLock = exp(-pow((uv.x - uMouthX) / 0.085, 2.0)) * exp(-pow((uv.y - 0.865) / 0.068, 2.0));
-      float mainHairPlume = smoothstep(0.555, 0.655, uv.x) * smoothstep(0.85, 0.72, uv.x)
-        * smoothstep(0.67, 0.76, uv.y) * smoothstep(0.97, 0.89, uv.y);
-      float crownWisps = smoothstep(0.925, 0.97, uv.y) * smoothstep(0.38, 0.47, uv.x) * smoothstep(0.64, 0.55, uv.x);
-      float tipFreedom = smoothstep(0.55, 0.76, uv.x);
-      float hairBounceMask = clamp(mainHairPlume * (0.45 + 0.55 * tipFreedom) + crownWisps * 0.25, 0.0, 1.0)
-        * (1.0 - faceHeadLock);
-
-      float strandWave = sin(uTime * 2.9 + uv.y * 14.0 - uv.x * 9.0);
-      float strandWave2 = cos(uTime * 2.2 + uv.x * 12.0 + uv.y * 8.0);
-      pos.x += hairBounceMask * (uHairMotion.x * 0.048 + strandWave * (0.007 + uHairFlutter * 0.013));
-      pos.y += hairBounceMask * (uHairMotion.y * 0.046 + strandWave2 * (0.005 + uHairFlutter * 0.010));
-      pos.z += hairBounceMask * (abs(uHairMotion.x) * 0.022 + strandWave * 0.008 * (0.5 + uHairFlutter));
+      float strandWave = sin(uTime * 2.8 + uv.y * 13.0 - uv.x * 8.5);
+      float strandWave2 = cos(uTime * 2.1 + uv.x * 11.0 + uv.y * 7.5);
+      pos.x += hairBounceMask * (uHairMotion.x * 0.042 + strandWave * (0.006 + uHairFlutter * 0.011));
+      pos.y += hairBounceMask * (uHairMotion.y * 0.040 + strandWave2 * (0.0045 + uHairFlutter * 0.009));
+      pos.z += hairBounceMask * (abs(uHairMotion.x) * 0.018 + strandWave * 0.006 * (0.5 + uHairFlutter));
 
       // 4. Crisp, Non-Smearing Lower-Leg Walking Stride strictly coupled to real screen scroll
       if (uWalkBlend > 0.005) {
         float lowerLegZone = 1.0 - smoothstep(0.32, 0.42, uv.y);
         float ankleDown = 1.0 - smoothstep(0.14, 0.26, uv.y);
-        // Tight non-overlapping L/R masks across the center gap between legs (x = 0.50)
         float leftLegW = lowerLegZone * smoothstep(0.502, 0.484, uv.x);
         float rightLegW = lowerLegZone * smoothstep(0.498, 0.516, uv.x);
 
         float strideL = sin(uWalkPhase);
         float strideR = -strideL;
-        // Crisp foot lift during swing phase, flat planted during stance phase
         float swingLiftL = pow(max(0.0, cos(uWalkPhase)), 1.4);
         float swingLiftR = pow(max(0.0, -cos(uWalkPhase)), 1.4);
 
@@ -271,14 +259,12 @@ const HOLO_KINEMATIC_VERT = /* glsl */ `
 `;
 
 /**
- * Photorealistic Translucent Hologram Fragment Shader with Legitimate Human Lip Sync:
- * - Pixel-measured exact lip seam per pose (uMouthY interpolates cleanly across pose transitions!)
- * - Renders an OPAQUE, anatomically accurate human mouth interior (natural shaded warm-dark oral
- *   cavity, subtle upper teeth edge, soft tongue shadow, and smooth jaw-hinged lip parting) —
- *   NEVER drops alpha or shows blue/background through the mouth!
- * - Natural eye blinking + iris gaze tracking toward wherever the visitor taps
- * - Translucent holographic body so the optical tunnel glows cleanly through her torso/limbs,
- *   while keeping her face & mouth crisp and solid
+ * Glitch-Free Multi-Angle Translucent Hologram Fragment Shader:
+ * - Evaluates lip-parting, oral cavity, teeth, tongue, iris gaze, and eye blinks INDEPENDENTLY
+ *   on Pose A (using Pose A's exact pixel-verified mouth & eyes) and Pose B (using Pose B's
+ *   exact pixel-verified mouth & eyes) BEFORE cross-fade blending!
+ * - Eliminates mid-transition floating mouth holes, cheek artifacts, and RGB glitch flashes!
+ * - Keeps Daisy's entire head solid & opaque while her holographic torso/limbs glow softly.
  */
 const HOLO_KINEMATIC_FRAG = /* glsl */ `
   uniform sampler2D uTexA;
@@ -289,9 +275,12 @@ const HOLO_KINEMATIC_FRAG = /* glsl */ `
   uniform float uJawOpen;
   uniform float uLipWidth;
   uniform float uVocalEnergy;
-  uniform float uMouthX;
-  uniform float uMouthY;
-  uniform float uPoseSmile;
+  uniform vec3 uMouthA; // (cx, seamY, widthScale)
+  uniform vec3 uMouthB; // (cx, seamY, widthScale)
+  uniform vec4 uEyesA;  // (lx, ly, rx, ry)
+  uniform vec4 uEyesB;  // (lx, ly, rx, ry)
+  uniform float uSmileA;
+  uniform float uSmileB;
   uniform float uBlink;
   uniform float uLookX;
   uniform float uLookY;
@@ -304,94 +293,129 @@ const HOLO_KINEMATIC_FRAG = /* glsl */ `
 
   varying vec2 vUv;
 
-  void main() {
-    float animT = uReducedMotion > 0.5 ? 0.0 : uTime;
-    vec2 sampleUv = vUv;
+  // Evaluates one pose with pixel-locked lip-sync, eye blink & subtle iris gaze so
+  // both poses stay 100% anatomically synced even during smooth angle cross-fades!
+  void evalPose(
+    sampler2D tex,
+    vec2 baseUv,
+    vec3 mouthGeom,
+    vec4 eyesGeom,
+    float isSmile,
+    float chromaShift,
+    out vec3 rawCol,
+    out vec3 shadedCol,
+    out float eyeMaskOut
+  ) {
+    vec2 uvS = baseUv;
 
-    // Eye centers tracked cleanly relative to the active pose's face alignment
-    float leftEyeD = length((vUv - vec2(uMouthX - 0.036, 0.882)) * vec2(1.0, 2.0));
-    float rightEyeD = length((vUv - vec2(uMouthX + 0.032, 0.881)) * vec2(1.0, 2.0));
-    float eyeZone = smoothstep(0.022, 0.006, min(leftEyeD, rightEyeD));
+    // Pixel-verified left & right iris regions for THIS pose
+    float dL = length((baseUv - eyesGeom.xy) * vec2(1.0, 2.05));
+    float dR = length((baseUv - eyesGeom.zw) * vec2(1.0, 2.05));
+    float eyeZone = smoothstep(0.020, 0.0055, min(dL, dR));
+    eyeMaskOut = eyeZone;
 
-    // Exact pixel-measured lip seam center per pose (interpolates cleanly across front & turned head angles!)
-    vec2 mouthCenter = vec2(uMouthX, uMouthY);
-    vec2 mDelta = vUv - mouthCenter;
+    vec2 mouthCenter = mouthGeom.xy;
+    float widthScale = mouthGeom.z;
+    vec2 mDelta = baseUv - mouthCenter;
 
-    // Smooth horizontal width of mouth opening
-    float halfMouthW = mix(0.0145, 0.0205, clamp(uLipWidth, 0.0, 1.0));
-    float cornerTaper = exp(-pow(mDelta.x / (halfMouthW * 1.18), 2.0));
-    float openAmp = clamp(uJawOpen, 0.0, 1.0) * 0.0084;
+    // Perspective-scaled mouth opening width & height
+    float halfMouthW = mix(0.014, 0.0195, clamp(uLipWidth, 0.0, 1.0)) * widthScale;
+    float cornerTaper = exp(-pow(mDelta.x / max(halfMouthW * 1.15, 0.004), 2.0));
+    float openAmp = clamp(uJawOpen, 0.0, 1.0) * 0.0080;
 
-    float xNorm = clamp(mDelta.x / max(halfMouthW, 0.005), -1.25, 1.25);
+    float xNorm = clamp(mDelta.x / max(halfMouthW, 0.0045), -1.25, 1.25);
     float arch = max(0.0, 1.0 - xNorm * xNorm);
-    float smileUpperOffset = mix(0.0006, -0.0014, uPoseSmile);
-    float upperInnerY = arch * (openAmp * mix(0.24, 0.08, uPoseSmile) + smileUpperOffset);
-    float lowerInnerY = -arch * (openAmp * 0.96 + 0.0006);
+    float smileUpperOffset = mix(0.0005, -0.0012, isSmile);
+    float upperInnerY = arch * (openAmp * mix(0.24, 0.08, isSmile) + smileUpperOffset);
+    float lowerInnerY = -arch * (openAmp * 0.94 + 0.0005);
 
     float inMouthX = smoothstep(1.02, 0.72, abs(xNorm));
-    float belowUpperLip = smoothstep(upperInnerY + 0.0013, upperInnerY - 0.0010, mDelta.y);
-    float aboveLowerLip = smoothstep(lowerInnerY - 0.0013, lowerInnerY + 0.0010, mDelta.y);
-    float openGate = smoothstep(0.05, 0.20, uJawOpen);
+    float belowUpperLip = smoothstep(upperInnerY + 0.0012, upperInnerY - 0.0009, mDelta.y);
+    float aboveLowerLip = smoothstep(lowerInnerY - 0.0012, lowerInnerY + 0.0009, mDelta.y);
+    float openGate = smoothstep(0.04, 0.18, uJawOpen);
     float mouthCavity = inMouthX * belowUpperLip * aboveLowerLip * openGate;
 
     if (uReducedMotion < 0.5) {
-      // Subtle crisp iris gaze micro-shift ONLY inside eyes (zero face warping!)
-      sampleUv -= vec2(uLookX * 0.0032, uLookY * 0.0024) * eyeZone;
+      // Subtle iris gaze strictly inside each pose's real eyes
+      uvS -= vec2(uLookX * 0.0026, uLookY * 0.0020) * eyeZone;
 
-      // Natural spring-damped flowing hair strand bounce & sway strictly on her flowing lavender hair plume
-      float faceHairCutout = exp(-pow((vUv.x - uMouthX) / 0.075, 2.0)) * exp(-pow((vUv.y - 0.866) / 0.062, 2.0));
-      float daisyCutoutL = exp(-pow((vUv.x - 0.440) / 0.048, 2.0)) * exp(-pow((vUv.y - 0.908) / 0.040, 2.0));
-      float daisyCutoutR = exp(-pow((vUv.x - 0.535) / 0.048, 2.0)) * exp(-pow((vUv.y - 0.908) / 0.040, 2.0));
-      float plumeMask = smoothstep(0.555, 0.65, vUv.x) * smoothstep(0.85, 0.72, vUv.x)
-        * smoothstep(0.67, 0.76, vUv.y) * smoothstep(0.97, 0.89, vUv.y);
-      float tipLenScale = smoothstep(0.55, 0.76, vUv.x);
-      float hairFragW = plumeMask * (0.40 + 0.60 * tipLenScale)
-        * (1.0 - clamp(faceHairCutout + daisyCutoutL + daisyCutoutR, 0.0, 1.0));
-      float fineStrandWave = sin(animT * 3.6 + vUv.y * 38.0 - vUv.x * 16.0) * (0.0016 + uHairFlutter * 0.0026);
-      sampleUv.x -= hairFragW * (uHairMotion.x * 0.015 + fineStrandWave);
-      sampleUv.y -= hairFragW * (uHairMotion.y * 0.014 + cos(animT * 3.0 + vUv.x * 28.0) * (0.0012 + uHairFlutter * 0.002));
-
-      // Legitimate anatomical lip-parting displacement:
-      float belowSeam = smoothstep(0.0018, -0.0022, mDelta.y);
-      float chinFalloff = smoothstep(-0.028, -0.0045, mDelta.y);
+      // Smooth pixel-accurate lip parting around THIS pose's exact lip seam
+      float belowSeam = smoothstep(0.0016, -0.0020, mDelta.y);
+      float chinFalloff = smoothstep(-0.025, -0.0042, mDelta.y);
       float jawDropMask = cornerTaper * belowSeam * chinFalloff;
-      sampleUv.y += jawDropMask * openAmp * 0.96;
+      uvS.y += jawDropMask * openAmp * 0.94;
 
-      float aboveSeam = smoothstep(-0.0015, 0.0025, mDelta.y);
-      float noseAnchor = smoothstep(0.0115, 0.0035, mDelta.y);
+      float aboveSeam = smoothstep(-0.0014, 0.0022, mDelta.y);
+      float noseAnchor = smoothstep(0.0105, 0.0032, mDelta.y);
       float upperLiftMask = cornerTaper * aboveSeam * noseAnchor;
-      sampleUv.y -= upperLiftMask * openAmp * mix(0.26, 0.14, uPoseSmile);
+      uvS.y -= upperLiftMask * openAmp * mix(0.24, 0.12, isSmile);
 
-      float cornerZone = exp(-pow(mDelta.y / 0.0095, 2.0)) * exp(-pow(mDelta.x / 0.027, 2.0));
+      float cornerZone = exp(-pow(mDelta.y / 0.0088, 2.0)) * exp(-pow(mDelta.x / max(0.024 * widthScale, 0.01), 2.0));
       float shapeDelta = (uLipWidth - 0.45) * openGate;
-      sampleUv.x -= mDelta.x * cornerZone * shapeDelta * 0.14;
+      uvS.x -= mDelta.x * cornerZone * shapeDelta * 0.12;
     }
 
-    float morphWave = sin(uBlend * 3.14159) * 0.0038;
-    float shift = (morphWave + uTouchGlow * 0.0026) * (uReducedMotion > 0.5 ? 0.0 : 1.0);
+    if (chromaShift > 0.0001) {
+      vec2 uvR = clamp(uvS + vec2(chromaShift, 0.0), 0.0, 1.0);
+      vec2 uvB = clamp(uvS - vec2(chromaShift, 0.0), 0.0, 1.0);
+      rawCol = vec3(
+        texture2D(tex, uvR).r,
+        texture2D(tex, uvS).g,
+        texture2D(tex, uvB).b
+      );
+    } else {
+      rawCol = texture2D(tex, clamp(uvS, 0.0, 1.0)).rgb;
+    }
 
-    vec2 uvR = clamp(sampleUv + vec2(shift, 0.0), 0.0, 1.0);
-    vec2 uvB = clamp(sampleUv - vec2(shift, 0.0), 0.0, 1.0);
+    shadedCol = rawCol;
 
-    vec3 colA = vec3(
-      texture2D(uTexA, uvR).r,
-      texture2D(uTexA, sampleUv).g,
-      texture2D(uTexA, uvB).b
-    );
-    vec3 colB = vec3(
-      texture2D(uTexB, uvR).r,
-      texture2D(uTexB, sampleUv).g,
-      texture2D(uTexB, uvB).b
-    );
+    // Authentic photorealistic mouth interior locked pixel-for-pixel to THIS pose's lips
+    if (mouthCavity > 0.005 && uReducedMotion < 0.5) {
+      float vInMouth = clamp(
+        (mDelta.y - lowerInnerY) / max(upperInnerY - lowerInnerY, 0.0014),
+        0.0,
+        1.0
+      );
 
-    vec3 rawFaceCol = mix(colA, colB, smoothstep(0.0, 1.0, uBlend));
+      vec3 deepCavity = vec3(0.11, 0.04, 0.05);
+      vec3 tongueTone = vec3(0.35, 0.15, 0.17);
+      float tongueMask = smoothstep(0.58, 0.16, vInMouth) * smoothstep(0.88, 0.25, abs(xNorm)) * smoothstep(0.22, 0.65, uJawOpen);
+      vec3 innerMouthCol = mix(deepCavity, tongueTone, tongueMask * 0.50);
 
-    // CRITICAL: Compute luminance/alpha mask from UNMODIFIED portrait BEFORE mouth & blink shading!
+      float teethY = smoothstep(0.58, 0.78, vInMouth) * smoothstep(0.99, 0.87, vInMouth);
+      float teethX = smoothstep(0.84, 0.32, abs(xNorm));
+      float teethMask = teethY * teethX * smoothstep(0.12, 0.36, uJawOpen) * (1.0 - isSmile * 0.85);
+      vec3 teethColor = mix(vec3(0.68, 0.66, 0.70), vec3(0.85, 0.84, 0.87), teethX);
+      innerMouthCol = mix(innerMouthCol, teethColor, teethMask * 0.74);
+
+      float upperShadow = smoothstep(0.84, 0.98, vInMouth);
+      innerMouthCol *= 1.0 - upperShadow * 0.36;
+
+      shadedCol = mix(shadedCol, innerMouthCol, mouthCavity * 0.93);
+    }
+
+    float seamProximity = exp(-pow(mDelta.y / 0.0020, 2.0)) * inMouthX * openGate;
+    shadedCol *= 1.0 - seamProximity * (1.0 - mouthCavity) * 0.16;
+
+    // Natural soft eyelid blink right over THIS pose's exact eyes (never on eyebrows!)
+    if (uBlink > 0.01 && eyeZone > 0.01) {
+      vec3 eyelidTone = vec3(0.36, 0.32, 0.39);
+      shadedCol = mix(shadedCol, eyelidTone, eyeZone * uBlink * 0.80);
+    }
+  }
+
+  void main() {
+    float animT = uReducedMotion > 0.5 ? 0.0 : uTime;
+    float blendT = smoothstep(0.0, 1.0, uBlend);
+
+    vec2 activeMouth = mix(uMouthA.xy, uMouthB.xy, blendT);
+
+    // Protect Daisy's head (face, eyes, hair, headset earpiece & daisy flower) as solid & glitch-free
     float edgeX = smoothstep(0.0, 0.075, vUv.x) * smoothstep(1.0, 0.925, vUv.x);
     float edgeY = smoothstep(0.0, 0.04, vUv.y) * smoothstep(1.0, 0.985, vUv.y);
     float edgeMask = edgeX * edgeY;
 
-    float faceZone = exp(-pow((vUv.y - 0.875) / 0.088, 2.0)) * exp(-pow((vUv.x - 0.502) / 0.155, 2.0));
+    float faceZone = exp(-pow((vUv.y - 0.870) / 0.088, 2.0)) * exp(-pow((vUv.x - activeMouth.x) / 0.145, 2.0));
     float daisyZoneL = exp(-pow((vUv.y - 0.908) / 0.058, 2.0)) * exp(-pow((vUv.x - 0.440) / 0.065, 2.0));
     float daisyZoneR = exp(-pow((vUv.y - 0.908) / 0.058, 2.0)) * exp(-pow((vUv.x - 0.535) / 0.065, 2.0));
     float daisyZone = max(daisyZoneL, daisyZoneR);
@@ -400,63 +424,64 @@ const HOLO_KINEMATIC_FRAG = /* glsl */ `
     float fullHeadZone = headMaskY * headMaskX;
     float headProtect = clamp(max(max(faceZone, daisyZone), fullHeadZone), 0.0, 1.0);
 
+    // Apply spring-damped flowing hair strand motion strictly on the free-floating lavender hair plume
+    vec2 baseUv = vUv;
+    if (uReducedMotion < 0.5) {
+      float faceHairCutout = exp(-pow((vUv.x - activeMouth.x) / 0.085, 2.0)) * exp(-pow((vUv.y - 0.866) / 0.068, 2.0));
+      float daisyCutoutL = exp(-pow((vUv.x - 0.440) / 0.050, 2.0)) * exp(-pow((vUv.y - 0.908) / 0.042, 2.0));
+      float daisyCutoutR = exp(-pow((vUv.x - 0.535) / 0.050, 2.0)) * exp(-pow((vUv.y - 0.908) / 0.042, 2.0));
+      float plumeMask = smoothstep(0.565, 0.66, vUv.x) * smoothstep(0.85, 0.73, vUv.x)
+        * smoothstep(0.67, 0.76, vUv.y) * smoothstep(0.96, 0.88, vUv.y);
+      float tipLenScale = smoothstep(0.56, 0.77, vUv.x);
+      float hairFragW = plumeMask * (0.38 + 0.62 * tipLenScale)
+        * (1.0 - clamp(faceHairCutout + daisyCutoutL + daisyCutoutR, 0.0, 1.0));
+      float fineStrandWave = sin(animT * 3.4 + vUv.y * 34.0 - vUv.x * 15.0) * (0.0014 + uHairFlutter * 0.0022);
+      baseUv.x -= hairFragW * (uHairMotion.x * 0.013 + fineStrandWave);
+      baseUv.y -= hairFragW * (uHairMotion.y * 0.012 + cos(animT * 2.8 + vUv.x * 26.0) * (0.0010 + uHairFlutter * 0.0018));
+    }
+
+    // ZERO chromatic RGB glitch on Daisy's head/face; whisper-subtle hologram shimmer only on body edges during touch
+    float bodyChroma = (uTouchGlow * 0.0014) * (1.0 - headProtect) * (uReducedMotion > 0.5 ? 0.0 : 1.0);
+
+    vec3 rawFaceCol;
+    vec3 sampleCol;
+    float eyeZone;
+
+    // Fast path when fully settled on Pose B (95% of frames = single crisp texture evaluation!)
+    if (blendT > 0.995) {
+      evalPose(uTexB, baseUv, uMouthB, uEyesB, uSmileB, bodyChroma, rawFaceCol, sampleCol, eyeZone);
+    } else if (blendT < 0.005) {
+      evalPose(uTexA, baseUv, uMouthA, uEyesA, uSmileA, bodyChroma, rawFaceCol, sampleCol, eyeZone);
+    } else {
+      vec3 rawA, colA, rawB, colB;
+      float eyeA, eyeB;
+      evalPose(uTexA, baseUv, uMouthA, uEyesA, uSmileA, bodyChroma, rawA, colA, eyeA);
+      evalPose(uTexB, baseUv, uMouthB, uEyesB, uSmileB, bodyChroma, rawB, colB, eyeB);
+      rawFaceCol = mix(rawA, rawB, blendT);
+      sampleCol = mix(colA, colB, blendT);
+      eyeZone = mix(eyeA, eyeB, blendT);
+    }
+
+    // Compute luminance/alpha mask from UNMODIFIED portrait BEFORE mouth & blink shading!
     float rawMaxC = max(rawFaceCol.r, max(rawFaceCol.g, rawFaceCol.b));
     float rawLuma = dot(rawFaceCol, vec3(0.2126, 0.7152, 0.0722));
     float signal = max(rawMaxC, rawLuma);
 
-    // Keep Daisy's entire head (skin, dark hair, headset earpiece, eyes & daisy flower) solid and opaque,
-    // while her torso and limbs keep the translucent holographic silhouette.
     float bodyBaseAlpha = smoothstep(0.045, 0.36, signal);
     float headBaseAlpha = smoothstep(0.032, 0.115, signal);
     float baseAlpha = mix(bodyBaseAlpha, headBaseAlpha, headProtect);
     if (baseAlpha * edgeMask < 0.008) discard;
 
-    vec3 sampleCol = rawFaceCol;
-
-    // Render authentic photorealistic human mouth interior (warm deep oral cavity, natural upper teeth, soft tongue!)
-    if (mouthCavity > 0.005 && uReducedMotion < 0.5) {
-      float vInMouth = clamp(
-        (mDelta.y - lowerInnerY) / max(upperInnerY - lowerInnerY, 0.0015),
-        0.0,
-        1.0
-      );
-
-      vec3 deepCavity = vec3(0.11, 0.04, 0.05);
-      vec3 tongueTone = vec3(0.35, 0.15, 0.17);
-      float tongueMask = smoothstep(0.58, 0.16, vInMouth) * smoothstep(0.88, 0.25, abs(xNorm)) * smoothstep(0.22, 0.65, uJawOpen);
-      vec3 innerMouthCol = mix(deepCavity, tongueTone, tongueMask * 0.52);
-
-      float teethY = smoothstep(0.58, 0.78, vInMouth) * smoothstep(0.99, 0.87, vInMouth);
-      float teethX = smoothstep(0.84, 0.32, abs(xNorm));
-      float teethMask = teethY * teethX * smoothstep(0.12, 0.36, uJawOpen) * (1.0 - uPoseSmile * 0.85);
-      vec3 teethColor = mix(vec3(0.68, 0.66, 0.70), vec3(0.85, 0.84, 0.87), teethX);
-      innerMouthCol = mix(innerMouthCol, teethColor, teethMask * 0.76);
-
-      float upperShadow = smoothstep(0.84, 0.98, vInMouth);
-      innerMouthCol *= 1.0 - upperShadow * 0.38;
-
-      sampleCol = mix(sampleCol, innerMouthCol, mouthCavity * 0.94);
-    }
-
-    float seamProximity = exp(-pow(mDelta.y / 0.0022, 2.0)) * inMouthX * openGate;
-    sampleCol *= 1.0 - seamProximity * (1.0 - mouthCavity) * 0.18;
-
-    // Natural organic eye blink (darkens eyelid softly without dropping alpha)
-    if (uBlink > 0.01 && eyeZone > 0.01) {
-      vec3 eyelidTone = vec3(0.36, 0.32, 0.38);
-      sampleCol = mix(sampleCol, eyelidTone, eyeZone * uBlink * 0.82);
-    }
-
-    float mouthProtect = exp(-pow((vUv.y - uMouthY) / 0.025, 2.0)) * exp(-pow((vUv.x - uMouthX) / 0.045, 2.0));
-    float scanStrength = mix(0.10, 0.005, headProtect);
+    float mouthProtect = exp(-pow((vUv.y - activeMouth.y) / 0.025, 2.0)) * exp(-pow((vUv.x - activeMouth.x) / 0.045, 2.0));
+    float scanStrength = mix(0.10, 0.004, headProtect);
     float scanlines = 1.0 - scanStrength * (0.5 + 0.5 * sin(vUv.y * 340.0 - animT * 6.2));
 
     float scanPhase = mod(animT * 0.28, 1.8) - 0.25;
-    float laserBeam = exp(-pow((vUv.y - scanPhase) * 28.0, 2.0)) * smoothstep(0.08, 0.35, signal) * (1.0 - max(mouthProtect, headProtect * 0.85));
+    float laserBeam = exp(-pow((vUv.y - scanPhase) * 28.0, 2.0)) * smoothstep(0.08, 0.35, signal) * (1.0 - max(mouthProtect, headProtect * 0.88));
 
     // Subtle holographic circuitry pulse strictly on body/neck (kept completely off her face & daisy flower!)
-    float circuitBoost = smoothstep(0.45, 0.92, signal) * uVocalEnergy * 0.28 * (1.0 - headProtect * 0.92);
-    float gazeFocus = eyeZone * (abs(uLookX) + abs(uLookY)) * 0.20;
+    float circuitBoost = smoothstep(0.45, 0.92, signal) * uVocalEnergy * 0.26 * (1.0 - headProtect * 0.94);
+    float gazeFocus = eyeZone * (abs(uLookX) + abs(uLookY)) * 0.18;
 
     float reveal = smoothstep(vUv.y - 0.11, vUv.y + 0.03, uArrival * 1.15);
     float arrivalLine = (1.0 - smoothstep(0.0, 0.04, abs(uArrival * 1.15 - vUv.y)))
@@ -464,12 +489,11 @@ const HOLO_KINEMATIC_FRAG = /* glsl */ `
       * step(0.015, uArrival)
       * smoothstep(0.05, 0.25, signal);
 
-    // Subtle mood-adaptive edge tint (never washes out her head, violet eyes, or white/yellow daisy flower!)
     float bodyRim = smoothstep(0.28, 0.78, signal) * (1.0 - headProtect * 0.96);
-    vec3 finalCol = sampleCol * (1.04 + circuitBoost * 0.38);
+    vec3 finalCol = sampleCol * (1.04 + circuitBoost * 0.36);
     finalCol = mix(finalCol, finalCol * (0.76 + uAuraColor * 0.48), bodyRim * 0.28);
     finalCol *= scanlines;
-    finalCol += uAuraColor * (laserBeam * 0.12 + gazeFocus * 0.35 + uTouchGlow * 0.03 * signal * (1.0 - headProtect * 0.85) + uListeningPulse * bodyRim * 0.14);
+    finalCol += uAuraColor * (laserBeam * 0.12 + gazeFocus * 0.30 + uTouchGlow * 0.03 * signal * (1.0 - headProtect * 0.85) + uListeningPulse * bodyRim * 0.14);
     finalCol += mix(uAuraColor, vec3(0.82, 0.96, 1.0), 0.45) * arrivalLine * 0.35;
 
     // Translucent holographic body over the optical tunnel, with a crisp, solid, non-see-through head
@@ -714,6 +738,7 @@ export class HologramHumanScene {
   private currentPose: PoseKey = 'welcome';
   private targetPose: PoseKey = 'welcome';
   private poseBlend = 1.0;
+  private poseHoldRemaining = 0;
 
   // Tap-to-look, pinch-scale, drag, wave & scroll-coupled walking locomotion state
   private tapLookRemaining = 0;
@@ -852,9 +877,13 @@ export class HologramHumanScene {
         uJawOpen: { value: 0 },
         uLipWidth: { value: 0.45 },
         uVocalEnergy: { value: 0 },
-        uMouthX: { value: POSE_MOUTH_X.welcome },
-        uMouthY: { value: POSE_MOUTH_Y.welcome },
-        uPoseSmile: { value: POSE_IS_SMILE.welcome },
+        uMouthX: { value: POSE_MOUTH_GEOM.welcome[0] },
+        uMouthA: { value: new THREE.Vector3(...POSE_MOUTH_GEOM.welcome) },
+        uMouthB: { value: new THREE.Vector3(...POSE_MOUTH_GEOM.welcome) },
+        uEyesA: { value: new THREE.Vector4(...POSE_EYE_GEOM.welcome) },
+        uEyesB: { value: new THREE.Vector4(...POSE_EYE_GEOM.welcome) },
+        uSmileA: { value: POSE_IS_SMILE.welcome },
+        uSmileB: { value: POSE_IS_SMILE.welcome },
         uBlink: { value: 0 },
         uLookX: { value: 0 },
         uLookY: { value: 0 },
@@ -1339,13 +1368,36 @@ export class HologramHumanScene {
     );
   }
 
-  private transitionPose(nextPose: PoseKey): void {
+  private transitionPose(nextPose: PoseKey, urgent = false): void {
     if (nextPose === this.targetPose) return;
+    // NEVER snap-cut an in-progress cross-fade! Wait until current blend finishes so
+    // head, mouth, and body transitions are 100% seamless with zero visual jump cuts.
+    if (this.poseBlend < 0.94 && !(urgent && this.poseBlend >= 0.72)) {
+      return;
+    }
+    if (!urgent && this.poseHoldRemaining > 0) {
+      return;
+    }
     this.currentPose = this.targetPose;
     this.targetPose = nextPose;
     this.holoMaterial.uniforms.uTexA.value = this.textures[this.currentPose];
     this.holoMaterial.uniforms.uTexB.value = this.textures[this.targetPose];
+
+    const mA = POSE_MOUTH_GEOM[this.currentPose];
+    const mB = POSE_MOUTH_GEOM[this.targetPose];
+    this.holoMaterial.uniforms.uMouthA.value.set(mA[0], mA[1], mA[2]);
+    this.holoMaterial.uniforms.uMouthB.value.set(mB[0], mB[1], mB[2]);
+
+    const eA = POSE_EYE_GEOM[this.currentPose];
+    const eB = POSE_EYE_GEOM[this.targetPose];
+    this.holoMaterial.uniforms.uEyesA.value.set(eA[0], eA[1], eA[2], eA[3]);
+    this.holoMaterial.uniforms.uEyesB.value.set(eB[0], eB[1], eB[2], eB[3]);
+
+    this.holoMaterial.uniforms.uSmileA.value = POSE_IS_SMILE[this.currentPose];
+    this.holoMaterial.uniforms.uSmileB.value = POSE_IS_SMILE[this.targetPose];
+
     this.poseBlend = 0.0;
+    this.poseHoldRemaining = urgent ? 0.45 : 1.45;
   }
 
   public lookAtScreenTap(screenU: number, screenV: number): void {
@@ -1501,21 +1553,15 @@ export class HologramHumanScene {
       dt
     );
 
-    // Keep exact pixel-measured lip seam (X & Y) & photographic smile flag aligned cleanly across front & turned poses
+    if (this.poseHoldRemaining > 0) {
+      this.poseHoldRemaining = Math.max(0, this.poseHoldRemaining - dt);
+    }
+
+    // Keep vertex-shader head-lock mask aligned smoothly to the active pose's mouth X
     const blendSmooth = this.poseBlend * this.poseBlend * (3 - 2 * this.poseBlend);
     this.holoMaterial.uniforms.uMouthX.value = THREE.MathUtils.lerp(
-      POSE_MOUTH_X[this.currentPose],
-      POSE_MOUTH_X[this.targetPose],
-      blendSmooth
-    );
-    this.holoMaterial.uniforms.uMouthY.value = THREE.MathUtils.lerp(
-      POSE_MOUTH_Y[this.currentPose],
-      POSE_MOUTH_Y[this.targetPose],
-      blendSmooth
-    );
-    this.holoMaterial.uniforms.uPoseSmile.value = THREE.MathUtils.lerp(
-      POSE_IS_SMILE[this.currentPose],
-      POSE_IS_SMILE[this.targetPose],
+      POSE_MOUTH_GEOM[this.currentPose][0],
+      POSE_MOUTH_GEOM[this.targetPose][0],
       blendSmooth
     );
 
@@ -1704,19 +1750,25 @@ export class HologramHumanScene {
       (this.smoothScrollSpeed > 0.14 || (isActuallyCrossing && lateralDist > 0.22));
 
     // Resolve true multi-angle 3D pose so she turns her head or whole body naturally with ZERO neck warping!
-    let desiredPose: PoseKey = resolvePoseKey(
+    const basePose: PoseKey = resolvePoseKey(
       this.state.isListening ? 'listen' : this.state.gesture,
       isWalkingPose
     );
+    let desiredPose: PoseKey = basePose;
+    let isUrgentPoseChange = isWalkingPose || this.state.isListening || basePose === 'touch';
 
     if (!reduced && !isWalkingPose && !this.state.isListening) {
       if (desiredPose === 'point') {
+        isUrgentPoseChange =
+          this.targetPose !== 'point' &&
+          this.targetPose !== 'pointLook' &&
+          this.targetPose !== 'sidewaysPoint';
         if (this.state.pointLookStyle === 'sidewaysLook') {
           // Entire body genuinely turned 45 degrees sideways pointing & looking right at what she's describing!
           desiredPose = 'sidewaysPoint';
         } else {
-          // Turns head naturally right toward the laser target, glancing briefly back at visitor every ~7s
-          const briefCheckVisitor = Math.sin(t * 0.85) > 0.82;
+          // Turns head naturally right toward the laser target, glancing briefly back at visitor every ~9s
+          const briefCheckVisitor = Math.sin(t * 0.68) > 0.86;
           desiredPose = briefCheckVisitor ? 'point' : 'pointLook';
         }
       } else if (
@@ -1729,6 +1781,7 @@ export class HologramHumanScene {
           const wantWorldLeft = tapDeltaX < 0;
           const wantLocalLeft = this.facingSign > 0 ? wantWorldLeft : !wantWorldLeft;
           desiredPose = wantLocalLeft ? 'lookLeft' : 'lookRight';
+          isUrgentPoseChange = true;
         }
       } else if (
         this.waveRemaining <= 0 &&
@@ -1741,7 +1794,7 @@ export class HologramHumanScene {
         const pointerDeltaX = pointerUvX - headUvX;
         const alreadyLookingSide =
           this.targetPose === 'lookLeft' || this.targetPose === 'lookRight';
-        const gazeThreshold = alreadyLookingSide ? 0.14 : 0.24;
+        const gazeThreshold = alreadyLookingSide ? 0.16 : 0.28;
 
         if (hasActivePointer && Math.abs(pointerDeltaX) > gazeThreshold && !this.state.isSpeaking) {
           // Standing in place: naturally turns her head to look at the area of the screen the visitor is exploring
@@ -1750,15 +1803,15 @@ export class HologramHumanScene {
           desiredPose = wantLocalLeft ? 'lookLeft' : 'lookRight';
         } else if (this.state.isIdle && !this.state.isSpeaking) {
           // Lifelike standing observation: naturally looks over at the page content, then back at the visitor, without moving her feet
-          const idleCycle = Math.sin(t * 0.34);
-          if (idleCycle > 0.45) {
+          const idleCycle = Math.sin(t * 0.30);
+          if (idleCycle > 0.48) {
             const pageCenterIsLeft = headUvX > 0.5;
             const wantLocalLeft = this.facingSign > 0 ? pageCenterIsLeft : !pageCenterIsLeft;
             desiredPose = wantLocalLeft ? 'lookLeft' : 'lookRight';
           }
         } else if (this.state.isSpeaking && desiredPose === 'present') {
           // While presenting a section without the laser, periodically glance toward the page content and back
-          const glanceAtPage = Math.sin(t * 0.52) > 0.58;
+          const glanceAtPage = Math.sin(t * 0.46) > 0.62;
           if (glanceAtPage) {
             const pageCenterIsLeft = headUvX > 0.5;
             const wantLocalLeft = this.facingSign > 0 ? pageCenterIsLeft : !pageCenterIsLeft;
@@ -1768,7 +1821,7 @@ export class HologramHumanScene {
       }
     }
 
-    this.transitionPose(desiredPose);
+    this.transitionPose(desiredPose, isUrgentPoseChange);
 
     const isPointingPose =
       this.targetPose === 'point' ||

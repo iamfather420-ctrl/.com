@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HologramCanvas, HologramCanvasHandle } from './HologramCanvas';
 import type { ExtendedHologramGesture } from '../hologram/HologramHuman3D';
-import { sampleDaisyLipSync } from '../hologram/daisyLipSyncTrack';
+import {
+  DAISY_LIPSYNC_DURATION,
+  DAISY_PART1_DURATION,
+  sampleDaisyLipSync,
+  sampleDaisyPart2LipSync,
+} from '../hologram/daisyLipSyncTrack';
 import type { LegalDocumentType } from './LegalModal';
 import {
   createHologramIntelligence,
@@ -10,8 +15,10 @@ import {
 } from '../hologram/daisyAdapter';
 import { findLiveDomMatch, matchAnyPageTopic } from '../hologram/pageKnowledge';
 
-const DAISY_VOICE_MP3_URL =
-  '/assets/aistudio/welcome-i-m-daisy-and-i-d-like-to-show-ttsmaker.app_3d53cdb9.mp3';
+// Unified single voice across Part 1, Part 2, and Walkie-Talkie answers (matching the second voice upload!)
+const DAISY_PART1_AUDIO_URL = '/assets/aistudio/daisy_part1_matched.mp3';
+const DAISY_PART2_AUDIO_URL =
+  '/assets/aistudio/for-those-of-you-visiting-to-explore-a-ttsmaker.app_3aacebb3.wav';
 
 interface DaisyTimelineCue {
   time: number;
@@ -22,80 +29,94 @@ interface DaisyTimelineCue {
   gesture: ExtendedHologramGesture;
   targetScreenX: number;
   targetDepthZ: number;
+  facingRight?: boolean;
+  pointLookStyle?: 'headTurn' | 'sidewaysLook';
   triggerPalmRipple?: boolean;
   glassTouchSelector?: string;
 }
 
 /**
- * Choreographed to the exact sentence timestamps & pauses of Daisy's uploaded voiceover MP3
- * (~2m18s). Uses all 6 poses (welcome, point, touch, walk, present, listen), live DOM-locked
- * pointing, tactile glass-touch element pulses, and section-adaptive mood lighting.
+ * Choreographed to the exact sentence timestamps of Daisy's unified Part 1 (0 -> 122.68s)
+ * and Part 2 continuation (122.68s -> 203.67s) walkthrough tracks.
+ * Alternates natural headTurn & full 45° sidewaysLook poses while pointing, and dynamically
+ * positions Daisy opposite each explained element so her laser never points behind her.
  */
 const DAISY_AUDIO_TIMELINE: readonly DaisyTimelineCue[] = [
+  // === PART 1: SOLVEX OVERVIEW (0.00s -> 122.68s) ===
   {
     time: 0,
     sectionId: 'home',
     targetSelector: '[data-daisy-target="hero-panel"]',
-    aimXRatio: 0.72,
-    aimYRatio: 0.28,
+    aimXRatio: 0.68,
+    aimYRatio: 0.3,
     gesture: 'welcome',
-    targetScreenX: 0.78,
+    targetScreenX: 0.8,
     targetDepthZ: 0.18,
+    facingRight: false,
   },
   {
-    time: 6.8,
+    time: 5.86,
     sectionId: 'home',
     targetSelector: '[data-daisy-target="hero-panel"]',
-    aimXRatio: 0.78,
-    aimYRatio: 0.34,
+    aimXRatio: 0.65,
+    aimYRatio: 0.36,
     gesture: 'pointLeft',
-    targetScreenX: 0.8,
+    pointLookStyle: 'headTurn',
+    targetScreenX: 0.82,
     targetDepthZ: 0.22,
+    facingRight: false,
   },
   {
-    time: 15.5,
+    time: 14.32,
     sectionId: 'singularity',
     targetSelector: '[data-daisy-target="singularity-stages"]',
     aimXRatio: 0.44,
     aimYRatio: 0.38,
     gesture: 'pointLeft',
-    targetScreenX: 0.81,
+    pointLookStyle: 'sidewaysLook',
+    targetScreenX: 0.82,
     targetDepthZ: 0.22,
+    facingRight: false,
   },
   {
-    time: 28.0,
+    time: 26.64,
     sectionId: 'about',
     targetSelector: '[data-daisy-target="about-intro"]',
-    aimXRatio: 0.82,
-    aimYRatio: 0.32,
+    aimXRatio: 0.62,
+    aimYRatio: 0.34,
     gesture: 'pointLeft',
-    targetScreenX: 0.8,
+    pointLookStyle: 'headTurn',
+    targetScreenX: 0.82,
     targetDepthZ: 0.24,
+    facingRight: false,
   },
   {
-    time: 42.2,
+    time: 40.76,
     sectionId: 'about',
     targetSelector: '[data-daisy-target="about-solvex-card"]',
-    aimXRatio: 0.55,
-    aimYRatio: 0.35,
+    aimXRatio: 0.52,
+    aimYRatio: 0.36,
     gesture: 'touchScreen',
-    targetScreenX: 0.78,
+    targetScreenX: 0.2,
     targetDepthZ: 0.44,
+    facingRight: true,
     triggerPalmRipple: true,
     glassTouchSelector: '[data-daisy-target="about-solvex-card"]',
   },
   {
-    time: 50.0,
+    time: 48.92,
     sectionId: 'technology',
     targetSelector: '[data-daisy-target="technology-steps"]',
-    aimXRatio: 0.78,
-    aimYRatio: 0.26,
+    aimXRatio: 0.56,
+    aimYRatio: 0.3,
     gesture: 'pointLeft',
-    targetScreenX: 0.81,
+    pointLookStyle: 'sidewaysLook',
+    targetScreenX: 0.82,
     targetDepthZ: 0.22,
+    facingRight: false,
   },
   {
-    time: 69.5,
+    time: 72.08,
     sectionId: 'philosophy',
     targetSelector: '[data-daisy-target="philosophy-principles"]',
     aimXRatio: 0.48,
@@ -103,43 +124,101 @@ const DAISY_AUDIO_TIMELINE: readonly DaisyTimelineCue[] = [
     gesture: 'present',
     targetScreenX: 0.8,
     targetDepthZ: 0.24,
+    facingRight: false,
   },
   {
-    time: 88.8,
+    time: 88.24,
     sectionId: 'philosophy',
     targetSelector: '[data-daisy-target="philosophy-distinctions"]',
     aimXRatio: 0.46,
     aimYRatio: 0.32,
     gesture: 'pointLeft',
-    targetScreenX: 0.81,
-    targetDepthZ: 0.26,
+    pointLookStyle: 'headTurn',
+    targetScreenX: 0.82,
+    targetDepthZ: 0.24,
+    facingRight: false,
   },
   {
-    time: 100.5,
+    time: 112.05,
     sectionId: 'marketplace',
     targetSelector: '[data-daisy-target="marketplace-catalog"]',
     aimXRatio: 0.48,
     aimYRatio: 0.34,
     gesture: 'pointLeft',
-    targetScreenX: 0.81,
+    pointLookStyle: 'sidewaysLook',
+    targetScreenX: 0.82,
     targetDepthZ: 0.22,
+    facingRight: false,
     glassTouchSelector: '[data-daisy-target="marketplace-catalog"]',
   },
+
+  // === PART 2: SEAMLESS CONTINUATION — ACCESS PATHWAYS, GUEST PROFILE, INQUIRY & PARTNERSHIPS ===
   {
-    time: 126.5,
+    time: DAISY_PART1_DURATION + 0.0,
     sectionId: 'contact',
-    targetSelector: '#contact-heading',
-    aimXRatio: 0.65,
+    targetSelector: '[data-daisy-target="access-pathways"]',
+    aimXRatio: 0.5,
+    aimYRatio: 0.25,
+    gesture: 'present',
+    targetScreenX: 0.82,
+    targetDepthZ: 0.22,
+    facingRight: false,
+  },
+  {
+    time: DAISY_PART1_DURATION + 10.5,
+    sectionId: 'contact',
+    targetSelector: '[data-daisy-target="guest-profile-button"]',
+    aimXRatio: 0.5,
     aimYRatio: 0.5,
+    gesture: 'pointLeft',
+    pointLookStyle: 'headTurn',
+    targetScreenX: 0.82,
+    targetDepthZ: 0.24,
+    facingRight: false,
+    glassTouchSelector: '[data-daisy-target="guest-profile-access"]',
+  },
+  {
+    time: DAISY_PART1_DURATION + 30.0,
+    sectionId: 'contact',
+    targetSelector: '[data-daisy-target="business-inquiry-button"]',
+    aimXRatio: 0.5,
+    aimYRatio: 0.5,
+    gesture: 'pointLeft',
+    pointLookStyle: 'sidewaysLook',
+    targetScreenX: 0.18,
+    targetDepthZ: 0.24,
+    facingRight: true,
+    glassTouchSelector: '[data-daisy-target="business-inquiry-access"]',
+  },
+  {
+    time: DAISY_PART1_DURATION + 52.0,
+    sectionId: 'contact',
+    targetSelector: '[data-daisy-target="partnership-button"]',
+    aimXRatio: 0.5,
+    aimYRatio: 0.5,
+    gesture: 'pointLeft',
+    pointLookStyle: 'headTurn',
+    targetScreenX: 0.18,
+    targetDepthZ: 0.24,
+    facingRight: true,
+    glassTouchSelector: '[data-daisy-target="partnership-access"]',
+  },
+  {
+    time: DAISY_PART1_DURATION + 67.5,
+    sectionId: 'contact',
+    targetSelector: '[data-daisy-target="contact-form"]',
+    aimXRatio: 0.5,
+    aimYRatio: 0.35,
     gesture: 'touchScreen',
-    targetScreenX: 0.76,
-    targetDepthZ: 0.46,
+    targetScreenX: 0.8,
+    targetDepthZ: 0.44,
+    facingRight: false,
     triggerPalmRipple: true,
-    glassTouchSelector: '#contact-heading',
+    glassTouchSelector: '[data-daisy-target="contact-form"]',
   },
 ];
 
-const TOUR_DURATION_SECONDS = 138.65;
+const TOUR_DURATION_SECONDS = DAISY_LIPSYNC_DURATION;
 const CONVERSATION_WINDOW_MS = 26000;
 
 // Concise, accurate SOLVEX voice notes for Hover & Curiosity Tracking when Daisy is paused/idle
@@ -281,18 +360,24 @@ function extractWavLipSyncTrack(wavBuffer: ArrayBuffer): DynamicLipSyncTrack | n
 }
 
 function sampleDynamicLipSync(track: DynamicLipSyncTrack | null, timeSec: number) {
-  if (!track || track.jaw.length === 0) {
+  if (!track || track.jaw.length === 0 || timeSec < 0) {
     return { jawOpen: 0, lipWidth: 0.45, vocalEnergy: 0 };
   }
-  const idx = Math.floor(timeSec * track.fps);
-  if (idx < 0 || idx >= track.jaw.length) {
+  // +25ms anticipatory co-articulation + smooth linear interpolation between frames
+  const fPos = (timeSec + 0.025) * track.fps;
+  if (fPos >= track.jaw.length - 1) {
     return { jawOpen: 0, lipWidth: 0.45, vocalEnergy: 0 };
   }
-  const j = track.jaw[idx];
+  const idx0 = Math.floor(fPos);
+  const idx1 = Math.min(idx0 + 1, track.jaw.length - 1);
+  const frac = fPos - idx0;
+  const jawOpen = track.jaw[idx0] + (track.jaw[idx1] - track.jaw[idx0]) * frac;
+  const lipWidth = track.width[idx0] + (track.width[idx1] - track.width[idx0]) * frac;
+  const vocalEnergy = jawOpen > 0.03 ? Math.min(1, jawOpen * 1.15) : 0;
   return {
-    jawOpen: j,
-    lipWidth: track.width[idx],
-    vocalEnergy: j,
+    jawOpen,
+    lipWidth,
+    vocalEnergy,
   };
 }
 
@@ -403,13 +488,17 @@ export function SolvexHolographicGuide({
 
   const canvasRef = useRef<HologramCanvasHandle | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioPart2Ref = useRef<HTMLAudioElement | null>(null);
+  const activeAudioPartRef = useRef<1 | 2>(1);
   const playInFlightRef = useRef(false);
 
   const [isWalkingToSection, setIsWalkingToSection] = useState(false);
   const [gestureOverride, setGestureOverride] =
     useState<ExtendedHologramGesture>('welcome');
-  const [targetScreenX, setTargetScreenX] = useState(0.78);
+  const [targetScreenX, setTargetScreenX] = useState(0.8);
   const [targetDepthZ, setTargetDepthZ] = useState(0.18);
+  const [facingRight, setFacingRight] = useState(false);
+  const [pointLookStyle, setPointLookStyle] = useState<'headTurn' | 'sidewaysLook'>('headTurn');
   const [moodSection, setMoodSection] = useState<WalkthroughSectionId>('home');
   const [avatarScale, setAvatarScale] = useState(1.0);
   const [isAvatarVisible, setIsAvatarVisible] = useState(true);
@@ -422,6 +511,10 @@ export function SolvexHolographicGuide({
   });
 
   const [pointerNdc, setPointerNdc] = useState({ x: 0, y: 0 });
+  const facingRightRef = useRef(false);
+  const targetScreenXRef = useRef(0.8);
+  facingRightRef.current = facingRight;
+  targetScreenXRef.current = targetScreenX;
 
   // Imperative refs for zero-lag 60fps interaction, gestures, pinch-to-scale & hands-free voice
   const lastCueAppliedRef = useRef(-1);
@@ -605,12 +698,15 @@ export function SolvexHolographicGuide({
     cancelWalkieRecording();
   }, [cancelWalkieRecording]);
 
-  // Speaks Daisy's answer using server-side Gemini 3.8 TTS calibrated to her exact Southern Irish tour voice
+  // Speaks Daisy's answer using server-side Gemini 3.8 TTS calibrated to match her unified walkthrough voice
   // (NEVER switches to robotic browser speechSynthesis!)
   const speakNaturalNote = useCallback(
     (text: string, onDone?: () => void, _keepConversing = false) => {
       if (audioRef.current && !audioRef.current.paused) {
         audioRef.current.pause();
+      }
+      if (audioPart2Ref.current && !audioPart2Ref.current.paused) {
+        audioPart2Ref.current.pause();
       }
       isAudioActuallyPlayingRef.current = false;
       stopSynthSpeech();
@@ -771,8 +867,15 @@ export function SolvexHolographicGuide({
       };
       setMoodSection(cue.sectionId);
       setIsIdleMode(false);
-      setTargetScreenX(userCustomXRef.current ?? cue.targetScreenX);
+      const nextX = userCustomXRef.current ?? cue.targetScreenX;
+      setTargetScreenX(nextX);
       setTargetDepthZ(cue.targetDepthZ);
+      const nextFacing = Boolean(cue.facingRight);
+      setFacingRight(nextFacing);
+      canvasRef.current?.setFacingRight(nextFacing);
+      if (cue.pointLookStyle) {
+        setPointLookStyle(cue.pointLookStyle);
+      }
       setGestureOverride(cue.gesture);
 
       if (
@@ -812,26 +915,40 @@ export function SolvexHolographicGuide({
 
   const attemptPlayDaisyAudio = useCallback(
     async (seekTime?: number) => {
-      const audio = audioRef.current;
-      if (!audio || playInFlightRef.current) return;
+      const audio1 = audioRef.current;
+      const audio2 = audioPart2Ref.current;
+      if (!audio1 || !audio2 || playInFlightRef.current) return;
 
-      // Guarantee browser TTS & mic are closed before MP3 playback so audio stays crystal-clear
+      // Guarantee reply TTS & mic are closed before walkthrough playback so audio stays crystal-clear
       stopSynthSpeech();
       closeConversationWindow();
 
-      if (typeof seekTime === 'number' && Number.isFinite(seekTime)) {
-        try {
-          audio.currentTime = Math.max(0, Math.min(seekTime, TOUR_DURATION_SECONDS - 1));
-        } catch {
-          // ignore seek before metadata ready
-        }
+      const targetGlobalT =
+        typeof seekTime === 'number' && Number.isFinite(seekTime)
+          ? Math.max(0, Math.min(seekTime, TOUR_DURATION_SECONDS - 0.5))
+          : virtualTimeRef.current;
+
+      const usePart2 = targetGlobalT >= DAISY_PART1_DURATION;
+      const activeEl = usePart2 ? audio2 : audio1;
+      const otherEl = usePart2 ? audio1 : audio2;
+      const localSeek = usePart2 ? Math.max(0, targetGlobalT - DAISY_PART1_DURATION) : targetGlobalT;
+
+      if (!otherEl.paused) {
+        otherEl.pause();
+      }
+      activeAudioPartRef.current = usePart2 ? 2 : 1;
+
+      try {
+        activeEl.currentTime = localSeek;
+      } catch {
+        // ignore seek before metadata ready
       }
 
-      audio.muted = false;
+      activeEl.muted = false;
       playInFlightRef.current = true;
 
       try {
-        await audio.play();
+        await activeEl.play();
         isAudioActuallyPlayingRef.current = true;
         setIsSpeaking(true);
       } catch {
@@ -871,6 +988,7 @@ export function SolvexHolographicGuide({
 
   const pauseTourForInteraction = useCallback(() => {
     audioRef.current?.pause();
+    audioPart2Ref.current?.pause();
     isProgrammaticScrollRef.current = false;
     setIsWalkingToSection(false);
     setHighlightedElement(null);
@@ -884,6 +1002,7 @@ export function SolvexHolographicGuide({
 
   const dematerializeDaisy = useCallback(() => {
     audioRef.current?.pause();
+    audioPart2Ref.current?.pause();
     stopSynthSpeech();
     closeConversationWindow();
     isProgrammaticScrollRef.current = false;
@@ -1566,13 +1685,29 @@ export function SolvexHolographicGuide({
     stopWalkieTalkieAndProcess,
   ]);
 
-  // Initialize Daisy's native MP3 voice element (zero WebAudio hijacking) & auto-play on mount
+  // Initialize Daisy's unified Part 1 + Part 2 walkthrough audio tracks (zero WebAudio hijacking) & auto-play on mount
   useEffect(() => {
-    const audio = new Audio(DAISY_VOICE_MP3_URL);
-    audio.preload = 'auto';
-    audioRef.current = audio;
+    const audio1 = new Audio(DAISY_PART1_AUDIO_URL);
+    audio1.preload = 'auto';
+    audioRef.current = audio1;
 
-    const handleEnded = () => {
+    const audio2 = new Audio(DAISY_PART2_AUDIO_URL);
+    audio2.preload = 'auto';
+    audioPart2Ref.current = audio2;
+
+    const handlePart1Ended = () => {
+      if (walkthroughStatusRef.current !== 'playing' || !isAvatarVisibleRef.current) {
+        isAudioActuallyPlayingRef.current = false;
+        setIsSpeaking(false);
+        return;
+      }
+      // Seamlessly continue directly into Part 2 (Access Pathways, Guest Profile, Business Inquiry & Partnerships)
+      activeAudioPartRef.current = 2;
+      virtualTimeRef.current = DAISY_PART1_DURATION;
+      void attemptPlayDaisyAudio(DAISY_PART1_DURATION);
+    };
+
+    const handlePart2Ended = () => {
       isAudioActuallyPlayingRef.current = false;
       setIsSpeaking(false);
       setHighlightedElement(null);
@@ -1587,9 +1722,14 @@ export function SolvexHolographicGuide({
     };
 
     const handlePause = () => {
-      isAudioActuallyPlayingRef.current = false;
-      if (walkthroughStatusRef.current !== 'playing' && !isSynthSpeakingRef.current) {
-        setIsSpeaking(false);
+      const eitherPlaying =
+        (audioRef.current && !audioRef.current.paused) ||
+        (audioPart2Ref.current && !audioPart2Ref.current.paused);
+      if (!eitherPlaying) {
+        isAudioActuallyPlayingRef.current = false;
+        if (walkthroughStatusRef.current !== 'playing' && !isSynthSpeakingRef.current) {
+          setIsSpeaking(false);
+        }
       }
     };
 
@@ -1598,9 +1738,12 @@ export function SolvexHolographicGuide({
       setIsSpeaking(true);
     };
 
-    audio.addEventListener('ended', handleEnded);
-    audio.addEventListener('pause', handlePause);
-    audio.addEventListener('play', handlePlay);
+    audio1.addEventListener('ended', handlePart1Ended);
+    audio1.addEventListener('pause', handlePause);
+    audio1.addEventListener('play', handlePlay);
+    audio2.addEventListener('ended', handlePart2Ended);
+    audio2.addEventListener('pause', handlePause);
+    audio2.addEventListener('play', handlePlay);
 
     // Beam in & auto-start walkthrough immediately when the page loads
     applyCue(0);
@@ -1610,11 +1753,16 @@ export function SolvexHolographicGuide({
 
     return () => {
       window.clearTimeout(startTimer);
-      audio.removeEventListener('ended', handleEnded);
-      audio.removeEventListener('pause', handlePause);
-      audio.removeEventListener('play', handlePlay);
-      audio.pause();
+      audio1.removeEventListener('ended', handlePart1Ended);
+      audio1.removeEventListener('pause', handlePause);
+      audio1.removeEventListener('play', handlePlay);
+      audio2.removeEventListener('ended', handlePart2Ended);
+      audio2.removeEventListener('pause', handlePause);
+      audio2.removeEventListener('play', handlePlay);
+      audio1.pause();
+      audio2.pause();
       audioRef.current = null;
+      audioPart2Ref.current = null;
       if (smoothScrollRafRef.current !== null) {
         window.cancelAnimationFrame(smoothScrollRafRef.current);
       }
@@ -1787,17 +1935,25 @@ export function SolvexHolographicGuide({
           : Math.min((now - lastTickTimeRef.current) / 1000, 0.1);
       lastTickTimeRef.current = now;
 
-      const audio = audioRef.current;
+      const audio1 = audioRef.current;
+      const audio2 = audioPart2Ref.current;
+      const activeAudio = activeAudioPartRef.current === 2 ? audio2 : audio1;
       let pushedRealFormants = false;
 
       if (walkthroughStatusRef.current === 'playing' && isAvatarVisibleRef.current) {
         let currentT = virtualTimeRef.current;
 
-        if (audio && isAudioActuallyPlayingRef.current && !audio.paused) {
-          currentT = audio.currentTime;
+        if (activeAudio && isAudioActuallyPlayingRef.current && !activeAudio.paused) {
+          const localT = activeAudio.currentTime;
+          currentT =
+            activeAudioPartRef.current === 2 ? DAISY_PART1_DURATION + localT : localT;
           virtualTimeRef.current = currentT;
 
-          const tracked = sampleDaisyLipSync(currentT);
+          // Sample exact millisecond-synchronized lip-sync track for the currently playing audio file!
+          const tracked =
+            activeAudioPartRef.current === 2
+              ? sampleDaisyPart2LipSync(localT)
+              : sampleDaisyLipSync(localT);
           canvasRef.current?.setVocalFeatures({
             jawOpen: tracked.jawOpen,
             lipWidth: tracked.lipWidth,
@@ -1850,7 +2006,8 @@ export function SolvexHolographicGuide({
         }
       }
 
-      // Track live viewport UV of the exact DOM element Daisy is pointing at
+      // Track live viewport UV of the exact DOM element Daisy is pointing at AND keep her positioned
+      // on the opposite side facing forward so her laser pointer NEVER crosses behind her!
       const shouldPointAtDom =
         isAvatarVisibleRef.current &&
         gestureOverrideRef.current === 'pointLeft' &&
@@ -1877,10 +2034,44 @@ export function SolvexHolographicGuide({
             const aimX = rect.left + rect.width * activeAimRatioRef.current.x;
             const aimY = rect.top + Math.min(rect.height * activeAimRatioRef.current.y, 240);
             const clampedY = Math.max(72, Math.min(vh - 96, aimY));
-            const clampedX = Math.max(36, Math.min(vw * 0.72, aimX));
+            const targetU = Math.max(0.06, Math.min(0.94, aimX / vw));
+            const targetV = 1 - clampedY / vh;
+
+            const avatarCenter = canvasRef.current?.getAvatarCenterUv() ?? {
+              u: targetScreenXRef.current,
+              v: 0.45,
+            };
+
+            // If target is too close to or behind Daisy's current side, smoothly move her to the opposite edge
+            // Hysteresis deadband (0.44..0.58) prevents oscillation on centered buttons/cards
+            if (userCustomXRef.current === null) {
+              const targetIsOnRightHalf = facingRightRef.current
+                ? targetU > 0.44
+                : targetU > 0.58;
+              const idealFacingRight = targetIsOnRightHalf;
+              const idealScreenX = targetIsOnRightHalf ? 0.18 : 0.82;
+              if (idealFacingRight !== facingRightRef.current) {
+                facingRightRef.current = idealFacingRight;
+                setFacingRight(idealFacingRight);
+                canvasRef.current?.setFacingRight(idealFacingRight);
+              }
+              if (Math.abs(idealScreenX - targetScreenXRef.current) > 0.08) {
+                targetScreenXRef.current = idealScreenX;
+                setTargetScreenX(idealScreenX);
+              }
+            } else {
+              // Respect user's dragged position: flip facing direction so she still points forward toward target!
+              const wantFaceRight = targetU > avatarCenter.u;
+              if (wantFaceRight !== facingRightRef.current) {
+                facingRightRef.current = wantFaceRight;
+                setFacingRight(wantFaceRight);
+                canvasRef.current?.setFacingRight(wantFaceRight);
+              }
+            }
+
             canvasRef.current?.setPointTarget({
-              screenU: clampedX / vw,
-              screenV: 1 - clampedY / vh,
+              screenU: targetU,
+              screenV: targetV,
               active: true,
             });
           } else {
@@ -2181,9 +2372,9 @@ export function SolvexHolographicGuide({
             return;
           }
 
-          const audio = audioRef.current;
           if (walkthroughStatusRef.current === 'playing') {
-            audio?.pause();
+            audioRef.current?.pause();
+            audioPart2Ref.current?.pause();
             stopSynthSpeech();
             isProgrammaticScrollRef.current = false;
             setIsWalkingToSection(false);
@@ -2307,6 +2498,8 @@ export function SolvexHolographicGuide({
         visible: isAvatarVisible,
         isListening,
         isIdle: isIdleMode,
+        facingRight,
+        pointLookStyle,
       }}
       ecoMode={false}
     />
