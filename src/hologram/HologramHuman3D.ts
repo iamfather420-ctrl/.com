@@ -402,11 +402,11 @@ const HOLO_KINEMATIC_FRAG = /* glsl */ `
 
     // Subtle mood-adaptive edge tint (never touches her face/mouth skin!)
     float bodyRim = smoothstep(0.28, 0.78, signal) * (1.0 - faceZone * 0.88);
-    vec3 finalCol = sampleCol * (1.06 + circuitBoost * 0.56);
-    finalCol = mix(finalCol, finalCol * (0.72 + uAuraColor * 0.55), bodyRim * 0.32);
+    vec3 finalCol = sampleCol * (1.04 + circuitBoost * 0.38);
+    finalCol = mix(finalCol, finalCol * (0.76 + uAuraColor * 0.48), bodyRim * 0.28);
     finalCol *= scanlines;
-    finalCol += uAuraColor * (laserBeam * 0.22 + gazeFocus * 0.65 + uTouchGlow * 0.06 * signal * (1.0 - faceZone * 0.7) + uListeningPulse * bodyRim * 0.16);
-    finalCol += mix(uAuraColor, vec3(0.82, 0.96, 1.0), 0.45) * arrivalLine * 0.55;
+    finalCol += uAuraColor * (laserBeam * 0.12 + gazeFocus * 0.35 + uTouchGlow * 0.03 * signal * (1.0 - faceZone * 0.7) + uListeningPulse * bodyRim * 0.14);
+    finalCol += mix(uAuraColor, vec3(0.82, 0.96, 1.0), 0.45) * arrivalLine * 0.35;
 
     // Translucent holographic body over the optical tunnel, with a clean solid face/mouth (ZERO blue bleed!)
     float highlightOpac = smoothstep(0.55, 0.95, signal) * 0.14;
@@ -681,8 +681,8 @@ export class HologramHumanScene {
   private blinkTimer = 2.6;
   private blinkAmount = 0;
   private rippleAge = 99;
-  private autoTouchTimer = 0.7;
   private touchGlow = 0;
+  private smoothListenGlow = 0;
   private burstAge = 99;
   private visibleWorldWidth = 3.4;
 
@@ -1161,13 +1161,6 @@ export class HologramHumanScene {
       const rgb = SECTION_MOOD_RGB[partial.moodSection] ?? SECTION_MOOD_RGB.home;
       this.targetMoodColor.setRGB(rgb[0], rgb[1], rgb[2]);
     }
-
-    if (
-      (partial.gesture === 'touchScreen' || partial.gesture === 'touchPanel') &&
-      prevGesture !== partial.gesture
-    ) {
-      this.autoTouchTimer = 0.42;
-    }
   }
 
   /**
@@ -1267,7 +1260,6 @@ export class HologramHumanScene {
     this.tapLookUvX = THREE.MathUtils.clamp(screenU, 0.04, 0.96);
     this.tapLookUvY = THREE.MathUtils.clamp(screenV, 0.04, 0.96);
     this.tapLookRemaining = 2.9;
-    this.triggerScreenTouchRipple({ u: this.tapLookUvX, v: this.tapLookUvY });
   }
 
   public triggerScreenTouchRipple(overrideUv?: { u: number; v: number }): void {
@@ -1346,11 +1338,15 @@ export class HologramHumanScene {
     );
     this.stageGroup.scale.setScalar(this.baseViewportScale * this.smoothUserScale);
 
-    // Smooth mood-adaptive lighting color transition
+    // Smooth mood-adaptive lighting color transition with a calm, steady listening glow (zero strobing!)
     this.currentMoodColor.lerp(this.targetMoodColor, Math.min(1, dt * 3.2));
-    const listenPulse = this.state.isListening && !reduced
-      ? 0.45 + 0.55 * Math.sin(t * 4.2)
-      : 0;
+    this.smoothListenGlow = THREE.MathUtils.damp(
+      this.smoothListenGlow,
+      this.state.isListening ? 0.36 : 0,
+      5.5,
+      dt
+    );
+    const listenGlow = this.smoothListenGlow;
     const wavePulse = this.waveRemaining > 0 ? Math.sin((this.waveRemaining / 1.65) * Math.PI) : 0;
     if (this.waveRemaining > 0) {
       this.waveRemaining = Math.max(0, this.waveRemaining - dt);
@@ -1360,31 +1356,31 @@ export class HologramHumanScene {
     this.holoMaterial.uniforms.uArrival.value = this.arrivalProgress;
     this.holoMaterial.uniforms.uBlend.value = this.poseBlend;
     this.holoMaterial.uniforms.uAuraColor.value.copy(this.currentMoodColor);
-    this.holoMaterial.uniforms.uListeningPulse.value = listenPulse + wavePulse * 0.35;
+    this.holoMaterial.uniforms.uListeningPulse.value = listenGlow + wavePulse * 0.22;
 
     this.screenTouchMaterial.uniforms.uTime.value = t;
     this.beamMaterial.uniforms.uTime.value = t;
     this.beamMaterial.uniforms.uAuraColor.value.copy(this.currentMoodColor);
     this.beamMaterial.uniforms.uBeamStrength.value =
-      Math.max(0.06, this.arrivalProgress) * (1 + listenPulse * 0.45);
+      Math.max(0.06, this.arrivalProgress) * (0.85 + listenGlow * 0.25);
     this.pointerBeamMaterial.uniforms.uAuraColor.value.copy(this.currentMoodColor);
 
-    // Sync floor emitter & ambient particles with mood lighting + materialize/listening state
+    // Sync floor emitter & ambient particles with calm mood lighting
     this.floorOuterMat.color.copy(this.currentMoodColor);
     this.floorMidMat.color.copy(this.currentMoodColor).offsetHSL(0.05, 0.05, 0.04);
     this.floorCoreMat.color.copy(this.currentMoodColor).multiplyScalar(0.65);
     this.particleMaterial.color.copy(this.currentMoodColor).lerp(new THREE.Color(1, 1, 1), 0.35);
 
     const floorVis = Math.max(0.24, this.arrivalProgress);
-    this.floorOuterMat.opacity = (0.48 + listenPulse * 0.24) * floorVis;
-    this.floorMidMat.opacity = (0.40 + listenPulse * 0.22) * floorVis;
-    this.floorInnerMat.opacity = (0.36 + listenPulse * 0.2) * floorVis;
-    this.floorCoreMat.opacity = (0.1 + listenPulse * 0.08) * floorVis;
+    this.floorOuterMat.opacity = (0.42 + listenGlow * 0.14) * floorVis;
+    this.floorMidMat.opacity = (0.34 + listenGlow * 0.12) * floorVis;
+    this.floorInnerMat.opacity = (0.30 + listenGlow * 0.12) * floorVis;
+    this.floorCoreMat.opacity = (0.09 + listenGlow * 0.05) * floorVis;
 
-    const dissolveBoost = !wantVisible && this.arrivalProgress > 0.02 ? 0.38 : 0;
+    const dissolveBoost = !wantVisible && this.arrivalProgress > 0.02 ? 0.32 : 0;
     this.particleMaterial.opacity = Math.min(
-      0.85,
-      (0.52 * Math.max(0.12, this.arrivalProgress)) + dissolveBoost + listenPulse * 0.16
+      0.72,
+      (0.46 * Math.max(0.12, this.arrivalProgress)) + dissolveBoost + listenGlow * 0.1
     );
 
     // === 1. WORD-LOCKED REAL-TIME VOCAL LIP SYNC (ZERO FAKE FLAPPING DURING PAUSES!) ===
@@ -1572,20 +1568,6 @@ export class HologramHumanScene {
         (this.state.isWalking || this.smoothScrollSpeed > 0.24 || lateralSpeed > 0.28)
     );
     this.transitionPose(desiredPose);
-
-    if (
-      isTouchingScreen &&
-      this.arrivalProgress > 0.85 &&
-      !isScrolling &&
-      lateralSpeed < 0.16 &&
-      !reduced
-    ) {
-      this.autoTouchTimer -= dt;
-      if (this.autoTouchTimer <= 0) {
-        this.triggerScreenTouchRipple();
-        this.autoTouchTimer = 3.2;
-      }
-    }
 
     // === 4. TAP-TO-LOOK GAZE, PRESENTER POINTING BEAM & HEAD TRACKING ===
     this.headAnchor.getWorldPosition(this.tmpVec3A);

@@ -234,74 +234,97 @@ const VOICE_SECTION_MATCHERS: Array<{ id: WalkthroughSectionId; pattern: RegExp 
   { id: 'home', pattern: /\b(home|top|hero|beginning)\b/i },
 ];
 
-interface SpeechRecognitionResultLike {
-  isFinal: boolean;
-  length: number;
-  [index: number]: { transcript: string };
+interface DynamicLipSyncTrack {
+  fps: number;
+  jaw: Float32Array;
+  width: Float32Array;
 }
 
-interface SpeechRecognitionEventLike {
-  resultIndex: number;
-  results: ArrayLike<SpeechRecognitionResultLike>;
-}
+function extractWavLipSyncTrack(wavBuffer: ArrayBuffer): DynamicLipSyncTrack | null {
+  try {
+    if (wavBuffer.byteLength <= 48) return null;
+    const view = new DataView(wavBuffer);
+    const sampleRate = view.getUint32(24, true) || 24000;
+    const dataOffset = 44;
+    const totalSamples = Math.floor((wavBuffer.byteLength - dataOffset) / 2);
+    if (totalSamples <= 0) return null;
 
-interface BrowserSpeechRecognition {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  maxAlternatives: number;
-  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-  onerror: ((event: { error?: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
+    const fps = 25;
+    const samplesPerFrame = Math.max(1, Math.floor(sampleRate / fps));
+    const frameCount = Math.ceil(totalSamples / samplesPerFrame);
+    const jaw = new Float32Array(frameCount);
+    const width = new Float32Array(frameCount);
 
-type SpeechRecognitionCtor = new () => BrowserSpeechRecognition;
-
-function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
-  if (typeof window === 'undefined') return null;
-  const win = window as unknown as {
-    SpeechRecognition?: SpeechRecognitionCtor;
-    webkitSpeechRecognition?: SpeechRecognitionCtor;
-  };
-  return win.SpeechRecognition || win.webkitSpeechRecognition || null;
-}
-
-function selectBestNaturalVoice(): SpeechSynthesisVoice | null {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
-  const voices = window.speechSynthesis.getVoices();
-  if (!voices || voices.length === 0) return null;
-
-  let best: SpeechSynthesisVoice | null = null;
-  let bestScore = -999;
-
-  for (const voice of voices) {
-    const name = voice.name || '';
-    const lang = (voice.lang || '').toLowerCase();
-    if (!lang.startsWith('en')) continue;
-    let score = lang.startsWith('en-gb') ? 45 : lang.startsWith('en-us') ? 42 : 24;
-    if (/natural|neural|online|wavenet|neural2/i.test(name)) score += 95;
-    if (
-      /(sonia|libby|aria|ava|jenny|emma|samantha|serena|victoria|google uk english female|google us english)/i.test(
-        name
-      )
-    ) {
-      score += 78;
+    for (let f = 0; f < frameCount; f++) {
+      const start = f * samplesPerFrame;
+      const end = Math.min(totalSamples, start + samplesPerFrame);
+      let sumSq = 0;
+      let zeroCross = 0;
+      let prev = 0;
+      const count = Math.max(1, end - start);
+      for (let i = start; i < end; i++) {
+        const s = view.getInt16(dataOffset + i * 2, true) / 32768;
+        sumSq += s * s;
+        if ((s >= 0 && prev < 0) || (s < 0 && prev >= 0)) zeroCross++;
+        prev = s;
+      }
+      const rms = Math.sqrt(sumSq / count);
+      const env = rms > 0.012 ? Math.min(1, Math.pow((rms - 0.012) / 0.16, 0.72)) : 0;
+      const zcr = zeroCross / count;
+      jaw[f] = env * 0.86;
+      width[f] = 0.35 + Math.min(0.55, zcr * 2.8);
     }
-    if (/espeak|fred|compact|david|mark|zira/i.test(name)) score -= 70;
-    if (!voice.localService) score += 14;
-    if (score > bestScore) {
-      bestScore = score;
-      best = voice;
-    }
+    return { fps, jaw, width };
+  } catch {
+    return null;
   }
-  return best;
+}
+
+function sampleDynamicLipSync(track: DynamicLipSyncTrack | null, timeSec: number) {
+  if (!track || track.jaw.length === 0) {
+    return { jawOpen: 0, lipWidth: 0.45, vocalEnergy: 0 };
+  }
+  const idx = Math.floor(timeSec * track.fps);
+  if (idx < 0 || idx >= track.jaw.length) {
+    return { jawOpen: 0, lipWidth: 0.45, vocalEnergy: 0 };
+  }
+  const j = track.jaw[idx];
+  return {
+    jawOpen: j,
+    lipWidth: track.width[idx],
+    vocalEnergy: j,
+  };
+}
+
+function pickRecorderMimeType(): string {
+  if (typeof MediaRecorder === 'undefined') return 'audio/webm';
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/mp4',
+    'audio/ogg;codecs=opus',
+  ];
+  for (const mime of candidates) {
+    if (MediaRecorder.isTypeSupported(mime)) return mime;
+  }
+  return '';
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const commaIdx = result.indexOf(',');
+      resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
+    };
+    reader.onerror = () => reject(reader.error || new Error('Failed to read audio recording'));
+    reader.readAsDataURL(blob);
+  });
 }
 
 /**
- * Extracts a hands-free wake phrase ("Hey Daisy", "Ok Daisy", "Stop Daisy", "Daisy, ...")
- * while explicitly ignoring Daisy's own recorded intro ("I'm Daisy" / "Welcome I'm Daisy").
+ * Strips optional address prefixes ("Hey Daisy, ...") when spoken into the walkie-talkie.
  */
 function parseWakePhrase(transcript: string): {
   woke: boolean;
@@ -380,9 +403,7 @@ export function SolvexHolographicGuide({
 
   const canvasRef = useRef<HologramCanvasHandle | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const analyserRef = useRef<AnalyserNode | null>(null);
-  const timeDataRef = useRef<Float32Array<ArrayBuffer> | null>(null);
+  const playInFlightRef = useRef(false);
 
   const [isWalkingToSection, setIsWalkingToSection] = useState(false);
   const [gestureOverride, setGestureOverride] =
@@ -425,21 +446,24 @@ export function SolvexHolographicGuide({
   const lastGuideAnswerRef = useRef<string>('');
   const activeSectionRef = useRef<WalkthroughSectionId>(activeSection);
 
-  // Hands-free continuous wake-word & active back-and-forth conversation refs
-  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
-  const isRecognitionRunningRef = useRef(false);
-  const voiceArmedRef = useRef(false);
-  const micBlockedRef = useRef(false);
-  const conversationUntilRef = useRef(0);
-  const conversationExpiryTimerRef = useRef<number | null>(null);
-  const restartRecognitionTimerRef = useRef<number | null>(null);
+  // Walkie-Talkie press-and-hold MediaRecorder & matching Gemini 3.8 studio voice playback refs
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const walkieStartTimeRef = useRef(0);
+  const isWalkieHoldingRef = useRef(false);
+  const replyAudioRef = useRef<HTMLAudioElement | null>(null);
+  const replyAudioUrlRef = useRef<string | null>(null);
+  const replyLipSyncRef = useRef<DynamicLipSyncTrack | null>(null);
+  const ttsAbortRef = useRef<AbortController | null>(null);
+  const speechGenRef = useRef(0);
   const lastProcessedTranscriptRef = useRef<{ text: string; time: number }>({
     text: '',
     time: 0,
   });
   const unmountedRef = useRef(false);
 
-  // Pointer gesture state (single-tap, double-tap, drag, hold-for-voice, long-hold-to-dematerialize)
+  // Pointer gesture state (single-tap, double-tap, drag, press-and-hold walkie-talkie)
   const isDraggingRef = useRef(false);
   const dragPointerIdRef = useRef<number | null>(null);
   const pointerDownInfoRef = useRef<{
@@ -453,7 +477,6 @@ export function SolvexHolographicGuide({
   const lastAvatarTapTimeRef = useRef(0);
   const lastAnyTapTimeRef = useRef(0);
   const voiceHoldTimerRef = useRef<number | null>(null);
-  const dismissHoldTimerRef = useRef<number | null>(null);
   const holdActionTriggeredRef = useRef(false);
 
   // Two-finger pinch-to-scale state
@@ -500,26 +523,60 @@ export function SolvexHolographicGuide({
     }, 820);
   }, []);
 
-  const pauseRecognitionTemporarily = useCallback(() => {
-    if (restartRecognitionTimerRef.current !== null) {
-      window.clearTimeout(restartRecognitionTimerRef.current);
-      restartRecognitionTimerRef.current = null;
-    }
-    if (recognitionRef.current && isRecognitionRunningRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        // ignore
-      }
-      isRecognitionRunningRef.current = false;
+  const releaseMicTracks = useCallback(() => {
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => {
+        try {
+          track.stop();
+        } catch {
+          // ignore
+        }
+      });
+      mediaStreamRef.current = null;
     }
   }, []);
 
-  const stopSynthSpeech = useCallback(() => {
-    isSynthSpeakingRef.current = false;
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
+  const cancelWalkieRecording = useCallback(() => {
+    isWalkieHoldingRef.current = false;
+    const rec = mediaRecorderRef.current;
+    mediaRecorderRef.current = null;
+    if (rec && rec.state !== 'inactive') {
+      rec.ondataavailable = null;
+      rec.onstop = null;
+      rec.onerror = null;
+      try {
+        rec.stop();
+      } catch {
+        // ignore
+      }
     }
+    recordedChunksRef.current = [];
+    releaseMicTracks();
+    isListeningRef.current = false;
+    setIsListening(false);
+  }, [releaseMicTracks]);
+
+  const stopSynthSpeech = useCallback(() => {
+    speechGenRef.current += 1;
+    if (ttsAbortRef.current) {
+      ttsAbortRef.current.abort();
+      ttsAbortRef.current = null;
+    }
+    if (replyAudioRef.current) {
+      try {
+        replyAudioRef.current.pause();
+        replyAudioRef.current.src = '';
+      } catch {
+        // ignore
+      }
+      replyAudioRef.current = null;
+    }
+    if (replyAudioUrlRef.current) {
+      URL.revokeObjectURL(replyAudioUrlRef.current);
+      replyAudioUrlRef.current = null;
+    }
+    replyLipSyncRef.current = null;
+    isSynthSpeakingRef.current = false;
   }, []);
 
   const scheduleIdleHabit = useCallback(() => {
@@ -544,114 +601,95 @@ export function SolvexHolographicGuide({
     }, 4500);
   }, []);
 
-  const openConversationWindow = useCallback(
-    (durationMs = CONVERSATION_WINDOW_MS) => {
-      conversationUntilRef.current = Date.now() + durationMs;
-      isListeningRef.current = true;
-      setIsListening(true);
-      setIsIdleMode(false);
-
-      if (conversationExpiryTimerRef.current !== null) {
-        window.clearTimeout(conversationExpiryTimerRef.current);
-      }
-      conversationExpiryTimerRef.current = window.setTimeout(() => {
-        if (Date.now() >= conversationUntilRef.current - 50) {
-          isListeningRef.current = false;
-          setIsListening(false);
-          if (walkthroughStatusRef.current !== 'playing' && !isSynthSpeakingRef.current) {
-            scheduleIdleHabit();
-          }
-        }
-      }, durationMs + 100);
-    },
-    [scheduleIdleHabit]
-  );
-
   const closeConversationWindow = useCallback(() => {
-    conversationUntilRef.current = 0;
-    if (conversationExpiryTimerRef.current !== null) {
-      window.clearTimeout(conversationExpiryTimerRef.current);
-      conversationExpiryTimerRef.current = null;
-    }
-    isListeningRef.current = false;
-    setIsListening(false);
-  }, []);
+    cancelWalkieRecording();
+  }, [cancelWalkieRecording]);
 
-  // Forward ref to start/resume continuous recognition so speakNaturalNote can re-arm after TTS finishes
-  const startContinuousVoiceRef = useRef<(forceRetry?: boolean) => void>(() => {});
-
+  // Speaks Daisy's answer using server-side Gemini 3.8 TTS calibrated to her exact Southern Irish tour voice
+  // (NEVER switches to robotic browser speechSynthesis!)
   const speakNaturalNote = useCallback(
-    (text: string, onDone?: () => void, keepConversing = false) => {
+    (text: string, onDone?: () => void, _keepConversing = false) => {
+      if (audioRef.current && !audioRef.current.paused) {
+        audioRef.current.pause();
+      }
+      isAudioActuallyPlayingRef.current = false;
       stopSynthSpeech();
-      // Pause mic recognition strictly while Daisy speaks TTS so she never echoes herself
-      pauseRecognitionTemporarily();
 
-      const finish = () => {
-        isSynthSpeakingRef.current = false;
-        setIsSpeaking(false);
-        if (keepConversing && isAvatarVisibleRef.current) {
-          openConversationWindow();
-        }
-        if (voiceArmedRef.current && !micBlockedRef.current && !unmountedRef.current) {
-          restartRecognitionTimerRef.current = window.setTimeout(() => {
-            startContinuousVoiceRef.current(false);
-          }, 280);
-        }
+      const cleaned = text
+        .replace(/—/g, ', ')
+        .replace(/≠/g, ' is not ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      if (!cleaned) {
         onDone?.();
-      };
-
-      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-        finish();
         return;
       }
-      try {
-        const cleaned = text.replace(/—/g, ', ').replace(/≠/g, ' is not ');
-        const utterance = new SpeechSynthesisUtterance(cleaned);
-        const bestVoice = selectBestNaturalVoice();
-        if (bestVoice) utterance.voice = bestVoice;
-        utterance.rate = 0.97;
-        utterance.pitch = 1.03;
-        utterance.onstart = () => {
+
+      const myGen = ++speechGenRef.current;
+      const abortCtrl = new AbortController();
+      ttsAbortRef.current = abortCtrl;
+
+      const finish = () => {
+        if (myGen !== speechGenRef.current || unmountedRef.current) return;
+        isSynthSpeakingRef.current = false;
+        setIsSpeaking(false);
+        replyLipSyncRef.current = null;
+        if (replyAudioUrlRef.current) {
+          URL.revokeObjectURL(replyAudioUrlRef.current);
+          replyAudioUrlRef.current = null;
+        }
+        replyAudioRef.current = null;
+        canvasRef.current?.setVocalFeatures({
+          jawOpen: 0,
+          lipWidth: 0.45,
+          vocalEnergy: 0,
+        });
+        onDone?.();
+        if (walkthroughStatusRef.current !== 'playing' && isAvatarVisibleRef.current) {
+          scheduleIdleHabit();
+        }
+      };
+
+      void (async () => {
+        try {
+          const res = await fetch('/api/daisy/speak', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: cleaned }),
+            signal: abortCtrl.signal,
+          });
+          if (myGen !== speechGenRef.current || unmountedRef.current) return;
+          if (!res.ok) {
+            finish();
+            return;
+          }
+
+          const wavBuffer = await res.arrayBuffer();
+          if (myGen !== speechGenRef.current || unmountedRef.current) return;
+
+          replyLipSyncRef.current = extractWavLipSyncTrack(wavBuffer);
+          const blob = new Blob([wavBuffer], { type: 'audio/wav' });
+          const objectUrl = URL.createObjectURL(blob);
+          replyAudioUrlRef.current = objectUrl;
+
+          const replyAudio = new Audio(objectUrl);
+          replyAudioRef.current = replyAudio;
+          replyAudio.onended = finish;
+          replyAudio.onerror = finish;
+
           isSynthSpeakingRef.current = true;
           setIsSpeaking(true);
-        };
-        utterance.onend = finish;
-        utterance.onerror = finish;
-        window.speechSynthesis.speak(utterance);
-      } catch {
-        finish();
-      }
+          await replyAudio.play();
+        } catch {
+          if (myGen === speechGenRef.current && !unmountedRef.current) {
+            finish();
+          }
+        }
+      })();
     },
-    [openConversationWindow, pauseRecognitionTemporarily, stopSynthSpeech]
+    [scheduleIdleHabit, stopSynthSpeech]
   );
-
-  const ensureAudioAnalyser = useCallback((audioEl: HTMLAudioElement) => {
-    if (audioCtxRef.current && analyserRef.current) {
-      if (audioCtxRef.current.state === 'suspended') {
-        void audioCtxRef.current.resume().catch(() => {});
-      }
-      return;
-    }
-    try {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext })
-          .webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      const source = ctx.createMediaElementSource(audioEl);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 512;
-      analyser.smoothingTimeConstant = 0.32;
-      source.connect(analyser);
-      analyser.connect(ctx.destination);
-      audioCtxRef.current = ctx;
-      analyserRef.current = analyser;
-      timeDataRef.current = new Float32Array(new ArrayBuffer(analyser.fftSize * 4));
-    } catch {
-      // Fallback gracefully — audio still plays cleanly even if Web Audio analyser isn't allowed
-    }
-  }, []);
 
   const smoothScrollToSection = useCallback(
     (
@@ -775,7 +813,11 @@ export function SolvexHolographicGuide({
   const attemptPlayDaisyAudio = useCallback(
     async (seekTime?: number) => {
       const audio = audioRef.current;
-      if (!audio) return;
+      if (!audio || playInFlightRef.current) return;
+
+      // Guarantee browser TTS & mic are closed before MP3 playback so audio stays crystal-clear
+      stopSynthSpeech();
+      closeConversationWindow();
 
       if (typeof seekTime === 'number' && Number.isFinite(seekTime)) {
         try {
@@ -786,7 +828,7 @@ export function SolvexHolographicGuide({
       }
 
       audio.muted = false;
-      ensureAudioAnalyser(audio);
+      playInFlightRef.current = true;
 
       try {
         await audio.play();
@@ -794,10 +836,12 @@ export function SolvexHolographicGuide({
         setIsSpeaking(true);
       } catch {
         isAudioActuallyPlayingRef.current = false;
-        setIsSpeaking(true);
+        setIsSpeaking(false);
+      } finally {
+        playInFlightRef.current = false;
       }
     },
-    [ensureAudioAnalyser]
+    [closeConversationWindow, stopSynthSpeech]
   );
 
   const jumpToCueIndex = useCallback(
@@ -945,7 +989,7 @@ export function SolvexHolographicGuide({
       if (/\b(hide|disappear|goodbye|bye|go away|fade out|dismiss)\b/i.test(lower)) {
         pauseTourForInteraction();
         speakNaturalNote(
-          'Fading out now. Just say Hey Daisy come back whenever you want me.',
+          'Fading out now. Double tap anywhere or press V whenever you want me back.',
           () => {
             dematerializeDaisy();
           },
@@ -1312,223 +1356,220 @@ export function SolvexHolographicGuide({
     ]
   );
 
-  // Hands-Free Always-Ready Continuous Speech Recognition ("Hey Daisy" + Active Back-and-Forth Conversation)
-  const startContinuousVoice = useCallback(
-    (forceRetry = false) => {
-      if (unmountedRef.current) return;
-      if (micBlockedRef.current && !forceRetry) return;
-      if (isRecognitionRunningRef.current || isSynthSpeakingRef.current) return;
+  // TRUE Walkie-Talkie Press-and-Hold Recording:
+  // - Press & hold Daisy (or hold V key) -> opens mic cleanly, records while held
+  // - Release -> closes mic hardware immediately, transcribes via Gemini 3.5, replies in Daisy's matching tour voice!
+  const startWalkieTalkieRecording = useCallback(() => {
+    if (unmountedRef.current || isWalkieHoldingRef.current) return;
 
-      const SpeechCtor = getSpeechRecognitionCtor();
-      if (!SpeechCtor) return;
-
-      try {
-        if (forceRetry) {
-          micBlockedRef.current = false;
-        }
-        voiceArmedRef.current = true;
-
-        const recognition = new SpeechCtor();
-        recognition.lang = 'en-US';
-        recognition.continuous = true;
-        recognition.interimResults = true;
-        recognition.maxAlternatives = 1;
-
-        recognition.onresult = (event) => {
-          if (isSynthSpeakingRef.current) return;
-
-          let interimText = '';
-          let finalText = '';
-          for (let i = event.resultIndex; i < event.results.length; i++) {
-            const res = event.results[i];
-            const transcript = res?.[0]?.transcript?.trim() || '';
-            if (!transcript) continue;
-            if (res.isFinal) {
-              finalText = `${finalText} ${transcript}`.trim();
-            } else {
-              interimText = `${interimText} ${transcript}`.trim();
-            }
-          }
-
-          const inActiveConversation = Date.now() < conversationUntilRef.current;
-
-          // Instant snappy wake-word reaction on interim speech ("Hey Daisy!" / "Stop Daisy!")
-          if (interimText && !inActiveConversation) {
-            const interimWake = parseWakePhrase(interimText);
-            if (interimWake.woke) {
-              pauseTourForInteraction();
-              if (!isAvatarVisibleRef.current) {
-                rematerializeDaisy();
-              }
-              setGestureOverride('listen');
-              openConversationWindow();
-              const center = canvasRef.current?.getAvatarCenterUv();
-              if (center) {
-                canvasRef.current?.triggerTouchRipple(center);
-              }
-            }
-          }
-
-          if (!finalText) return;
-
-          const wake = parseWakePhrase(finalText);
-
-          if (wake.woke) {
-            if (!isAvatarVisibleRef.current) {
-              rematerializeDaisy();
-            }
-            if (wake.stopIntent && !wake.remainder) {
-              pauseTourForInteraction();
-              stopSynthSpeech();
-              setIsSpeaking(false);
-              closeConversationWindow();
-              setGestureOverride('listen');
-              scheduleIdleHabit();
-              return;
-            }
-            if (wake.remainder) {
-              openConversationWindow();
-              void handleSpokenTranscript(wake.remainder);
-            } else {
-              // User said just "Hey Daisy" -> acknowledge warmly & stay actively listening!
-              pauseTourForInteraction();
-              setGestureOverride('welcome');
-              canvasRef.current?.triggerWelcomeWave();
-              openConversationWindow();
-              speakNaturalNote("Yes? I'm listening.", undefined, true);
-            }
-            return;
-          }
-
-          // Already inside active conversation window (no need to repeat "Hey Daisy" every turn!)
-          if (inActiveConversation) {
-            openConversationWindow();
-            void handleSpokenTranscript(finalText);
-          }
-        };
-
-        recognition.onerror = (event) => {
-          const err = event?.error || '';
-          isRecognitionRunningRef.current = false;
-          if (err === 'not-allowed' || err === 'service-not-allowed') {
-            micBlockedRef.current = true;
-            closeConversationWindow();
-          }
-        };
-
-        recognition.onend = () => {
-          isRecognitionRunningRef.current = false;
-          if (
-            !unmountedRef.current &&
-            voiceArmedRef.current &&
-            !micBlockedRef.current &&
-            !isSynthSpeakingRef.current
-          ) {
-            restartRecognitionTimerRef.current = window.setTimeout(() => {
-              startContinuousVoiceRef.current(false);
-            }, 350);
-          }
-        };
-
-        recognitionRef.current = recognition;
-        isRecognitionRunningRef.current = true;
-        recognition.start();
-      } catch {
-        isRecognitionRunningRef.current = false;
-      }
-    },
-    [
-      closeConversationWindow,
-      handleSpokenTranscript,
-      openConversationWindow,
-      pauseTourForInteraction,
-      rematerializeDaisy,
-      scheduleIdleHabit,
-      speakNaturalNote,
-      stopSynthSpeech,
-    ]
-  );
-
-  startContinuousVoiceRef.current = startContinuousVoice;
-
-  const activatePushToTalk = useCallback(() => {
     pauseTourForInteraction();
     stopSynthSpeech();
     if (!isAvatarVisibleRef.current) {
       rematerializeDaisy();
     }
-    setGestureOverride('listen');
-    const center = canvasRef.current?.getAvatarCenterUv();
-    if (center) {
-      canvasRef.current?.triggerTouchRipple(center);
-    }
 
-    if (!getSpeechRecognitionCtor()) {
-      speakNaturalNote(
-        'Voice recognition is not available in this browser, but you can tap me to pause, double tap for the next section, drag me around, or pinch with two fingers to resize me.',
-        scheduleIdleHabit,
-        false
-      );
+    isWalkieHoldingRef.current = true;
+    isListeningRef.current = true;
+    setIsListening(true);
+    setIsIdleMode(false);
+    setGestureOverride('listen');
+
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      isWalkieHoldingRef.current = false;
+      isListeningRef.current = false;
+      setIsListening(false);
+      scheduleIdleHabit();
       return;
     }
 
-    openConversationWindow();
-    startContinuousVoice(true);
+    void (async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+
+        // If the user already released before mic permission resolved, immediately close hardware mic
+        if (!isWalkieHoldingRef.current || unmountedRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+
+        mediaStreamRef.current = stream;
+        recordedChunksRef.current = [];
+        walkieStartTimeRef.current = performance.now();
+
+        const mimeType = pickRecorderMimeType();
+        const recorder = mimeType
+          ? new MediaRecorder(stream, { mimeType })
+          : new MediaRecorder(stream);
+
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) {
+            recordedChunksRef.current.push(ev.data);
+          }
+        };
+
+        mediaRecorderRef.current = recorder;
+        recorder.start(120);
+      } catch {
+        isWalkieHoldingRef.current = false;
+        isListeningRef.current = false;
+        setIsListening(false);
+        releaseMicTracks();
+        scheduleIdleHabit();
+      }
+    })();
   }, [
-    openConversationWindow,
     pauseTourForInteraction,
+    releaseMicTracks,
     rematerializeDaisy,
     scheduleIdleHabit,
-    speakNaturalNote,
-    startContinuousVoice,
     stopSynthSpeech,
   ]);
 
-  // Auto-arm hands-free "Hey Daisy" wake-word listening if mic already granted, or on first user gesture
+  const stopWalkieTalkieAndProcess = useCallback(() => {
+    if (!isWalkieHoldingRef.current) return;
+    isWalkieHoldingRef.current = false;
+    isListeningRef.current = false;
+    setIsListening(false);
+
+    const recorder = mediaRecorderRef.current;
+    mediaRecorderRef.current = null;
+
+    if (!recorder || recorder.state === 'inactive') {
+      releaseMicTracks();
+      scheduleIdleHabit();
+      return;
+    }
+
+    const durationMs = performance.now() - walkieStartTimeRef.current;
+    const recMime = recorder.mimeType || 'audio/webm';
+
+    recorder.onstop = () => {
+      const chunks = recordedChunksRef.current.slice();
+      recordedChunksRef.current = [];
+      releaseMicTracks();
+
+      if (unmountedRef.current || durationMs < 260 || chunks.length === 0) {
+        scheduleIdleHabit();
+        return;
+      }
+
+      const audioBlob = new Blob(chunks, { type: recMime });
+      if (audioBlob.size < 600) {
+        scheduleIdleHabit();
+        return;
+      }
+
+      void (async () => {
+        try {
+          const audioBase64 = await blobToBase64(audioBlob);
+          const res = await fetch('/api/daisy/transcribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              audioBase64,
+              mimeType: recMime,
+            }),
+          });
+          if (!res.ok || unmountedRef.current) {
+            scheduleIdleHabit();
+            return;
+          }
+          const data = (await res.json()) as { transcript?: string };
+          const rawTranscript = (data.transcript || '').trim();
+          if (!rawTranscript) {
+            scheduleIdleHabit();
+            return;
+          }
+
+          const wake = parseWakePhrase(rawTranscript);
+          if (wake.woke) {
+            if (wake.stopIntent && !wake.remainder) {
+              pauseTourForInteraction();
+              stopSynthSpeech();
+              setIsSpeaking(false);
+              setGestureOverride('listen');
+              scheduleIdleHabit();
+              return;
+            }
+            if (wake.remainder) {
+              await handleSpokenTranscript(wake.remainder);
+            } else {
+              speakNaturalNote("I'm listening. Press and hold me to ask about any part of the page.");
+            }
+            return;
+          }
+
+          await handleSpokenTranscript(rawTranscript);
+        } catch {
+          scheduleIdleHabit();
+        }
+      })();
+    };
+
+    try {
+      recorder.stop();
+    } catch {
+      releaseMicTracks();
+      scheduleIdleHabit();
+    }
+  }, [
+    handleSpokenTranscript,
+    pauseTourForInteraction,
+    releaseMicTracks,
+    scheduleIdleHabit,
+    speakNaturalNote,
+    stopSynthSpeech,
+  ]);
+
+  // Desktop Walkie-Talkie Keyboard Shortcut: Press & HOLD 'V' to talk, release 'V' to send
   useEffect(() => {
     unmountedRef.current = false;
 
-    if (
-      typeof navigator !== 'undefined' &&
-      'permissions' in navigator &&
-      getSpeechRecognitionCtor()
-    ) {
-      void navigator.permissions
-        .query({ name: 'microphone' as PermissionName })
-        .then((status) => {
-          if (status.state === 'granted' && !unmountedRef.current) {
-            startContinuousVoice(false);
-          }
-        })
-        .catch(() => {
-          // Permissions API query for microphone not supported in all browsers; first gesture will arm it
-        });
-    }
-
-    const armOnFirstGesture = () => {
-      if (!voiceArmedRef.current && !micBlockedRef.current) {
-        startContinuousVoice(false);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (e.key.toLowerCase() === 'v') {
+        startWalkieTalkieRecording();
       }
     };
 
-    window.addEventListener('pointerdown', armOnFirstGesture, { passive: true });
-    window.addEventListener('keydown', armOnFirstGesture, { passive: true });
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === 'v' && isWalkieHoldingRef.current) {
+        stopWalkieTalkieAndProcess();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
     return () => {
       unmountedRef.current = true;
-      window.removeEventListener('pointerdown', armOnFirstGesture);
-      window.removeEventListener('keydown', armOnFirstGesture);
-      pauseRecognitionTemporarily();
-      if (conversationExpiryTimerRef.current !== null) {
-        window.clearTimeout(conversationExpiryTimerRef.current);
-      }
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      cancelWalkieRecording();
+      stopSynthSpeech();
     };
-  }, [pauseRecognitionTemporarily, startContinuousVoice]);
+  }, [
+    cancelWalkieRecording,
+    startWalkieTalkieRecording,
+    stopSynthSpeech,
+    stopWalkieTalkieAndProcess,
+  ]);
 
-  // Initialize Daisy's real MP3 voice element & auto-play on mount
+  // Initialize Daisy's native MP3 voice element (zero WebAudio hijacking) & auto-play on mount
   useEffect(() => {
     const audio = new Audio(DAISY_VOICE_MP3_URL);
     audio.preload = 'auto';
-    audio.crossOrigin = 'anonymous';
     audioRef.current = audio;
 
     const handleEnded = () => {
@@ -1555,9 +1596,6 @@ export function SolvexHolographicGuide({
     const handlePlay = () => {
       isAudioActuallyPlayingRef.current = true;
       setIsSpeaking(true);
-      if (audioCtxRef.current?.state === 'suspended') {
-        void audioCtxRef.current.resume().catch(() => {});
-      }
     };
 
     audio.addEventListener('ended', handleEnded);
@@ -1577,10 +1615,6 @@ export function SolvexHolographicGuide({
       audio.removeEventListener('play', handlePlay);
       audio.pause();
       audioRef.current = null;
-      if (audioCtxRef.current) {
-        void audioCtxRef.current.close().catch(() => {});
-        audioCtxRef.current = null;
-      }
       if (smoothScrollRafRef.current !== null) {
         window.cancelAnimationFrame(smoothScrollRafRef.current);
       }
@@ -1647,7 +1681,8 @@ export function SolvexHolographicGuide({
     return () => window.clearTimeout(timer);
   }, [activeSection]);
 
-  // Hover & Curiosity Tracking: when paused/idle and visitor lingers on a SOLVEX panel, Daisy glides over, points & explains it
+  // Silent Visual Hover Curiosity: when paused/idle and visitor lingers on a SOLVEX panel,
+  // Daisy gently glides & highlights it visually without unsolicited TTS chatter
   useEffect(() => {
     const onMouseOver = (e: MouseEvent) => {
       if (
@@ -1678,7 +1713,7 @@ export function SolvexHolographicGuide({
 
       const now = Date.now();
       const lastSpoken = lastHoverSpokenAtRef.current[targetId] ?? 0;
-      if (now - lastSpoken < 24000) return;
+      if (now - lastSpoken < 14000) return;
 
       hoverTimerRef.current = window.setTimeout(() => {
         if (
@@ -1712,17 +1747,17 @@ export function SolvexHolographicGuide({
         setHighlightedElement(`[data-daisy-target="${targetId}"]`);
         triggerGlassTouchElement(`[data-daisy-target="${targetId}"]`);
 
-        speakNaturalNote(
-          HOVER_VOICE_NOTES[targetId],
-          () => {
-            if (walkthroughStatusRef.current !== 'playing') {
-              setHighlightedElement(null);
-              scheduleIdleHabit();
-            }
-          },
-          false
-        );
-      }, 950);
+        window.setTimeout(() => {
+          if (
+            walkthroughStatusRef.current !== 'playing' &&
+            !isSynthSpeakingRef.current &&
+            !isListeningRef.current
+          ) {
+            setHighlightedElement(null);
+            scheduleIdleHabit();
+          }
+        }, 2400);
+      }, 900);
     };
 
     const onMouseLeaveWindow = () => {
@@ -1739,7 +1774,7 @@ export function SolvexHolographicGuide({
       window.removeEventListener('mouseover', onMouseOver);
       document.removeEventListener('mouseleave', onMouseLeaveWindow);
     };
-  }, [scheduleIdleHabit, setHighlightedElement, speakNaturalNote, triggerGlassTouchElement]);
+  }, [scheduleIdleHabit, setHighlightedElement, triggerGlassTouchElement]);
 
   // 60fps Audio-Synced Timeline + Exact 25fps Viseme Track + Live DOM Pointing Loop
   useEffect(() => {
@@ -1763,34 +1798,10 @@ export function SolvexHolographicGuide({
           virtualTimeRef.current = currentT;
 
           const tracked = sampleDaisyLipSync(currentT);
-          let jawOpen = tracked.jawOpen;
-          const lipWidth = tracked.lipWidth;
-          let vocalEnergy = tracked.vocalEnergy;
-
-          const analyser = analyserRef.current;
-          const timeData = timeDataRef.current;
-          if (analyser && timeData && audioCtxRef.current?.state === 'running') {
-            analyser.getFloatTimeDomainData(timeData);
-            let sumSq = 0;
-            for (let i = 0; i < timeData.length; i++) {
-              const s = timeData[i];
-              sumSq += s * s;
-            }
-            const rms = Math.sqrt(sumSq / timeData.length);
-            if (rms > 0.004) {
-              const liveEnv = Math.min(
-                1,
-                Math.pow(Math.max(0, (rms - 0.013) / 0.175), 0.78)
-              );
-              jawOpen = tracked.jawOpen * 0.72 + liveEnv * 0.28;
-              vocalEnergy = Math.max(tracked.vocalEnergy, liveEnv);
-            }
-          }
-
           canvasRef.current?.setVocalFeatures({
-            jawOpen,
-            lipWidth,
-            vocalEnergy,
+            jawOpen: tracked.jawOpen,
+            lipWidth: tracked.lipWidth,
+            vocalEnergy: tracked.vocalEnergy,
           });
           pushedRealFormants = true;
         } else {
@@ -1818,19 +1829,18 @@ export function SolvexHolographicGuide({
       }
 
       if (!pushedRealFormants) {
-        if (isSynthSpeakingRef.current && isAvatarVisibleRef.current) {
-          const t = now * 0.001;
-          const phraseGate = Math.sin(t * 1.45) > -0.22 ? 1 : 0;
-          const syllable =
-            Math.max(0, Math.sin(t * 11.8) * 0.54 + 0.36) *
-            Math.max(0, Math.sin(t * 6.2 + 0.4) * 0.5 + 0.5);
-          const jawOpen = Math.min(0.76, syllable * phraseGate * 0.8);
-          const lipWidth = 0.36 + Math.max(0, Math.sin(t * 7.8)) * 0.42;
-          canvasRef.current?.setVocalFeatures({
-            jawOpen,
-            lipWidth,
-            vocalEnergy: jawOpen,
-          });
+        const replyEl = replyAudioRef.current;
+        if (
+          isSynthSpeakingRef.current &&
+          isAvatarVisibleRef.current &&
+          replyEl &&
+          !replyEl.paused
+        ) {
+          const trackedReply = sampleDynamicLipSync(
+            replyLipSyncRef.current,
+            replyEl.currentTime
+          );
+          canvasRef.current?.setVocalFeatures(trackedReply);
         } else {
           canvasRef.current?.setVocalFeatures({
             jawOpen: 0,
@@ -1928,9 +1938,8 @@ export function SolvexHolographicGuide({
         window.clearTimeout(voiceHoldTimerRef.current);
         voiceHoldTimerRef.current = null;
       }
-      if (dismissHoldTimerRef.current !== null) {
-        window.clearTimeout(dismissHoldTimerRef.current);
-        dismissHoldTimerRef.current = null;
+      if (isWalkieHoldingRef.current) {
+        cancelWalkieRecording();
       }
       isDraggingRef.current = false;
       canvasRef.current?.setDragging(false);
@@ -2002,22 +2011,23 @@ export function SolvexHolographicGuide({
     };
   }, []);
 
-  // Direct Button-Free Gestures:
+  // Direct Button-Free Walkie-Talkie & Touch Gestures:
+  // - Press & Hold on Daisy (Walkie-Talkie): Speak while holding, release to hear her answer in her matching tour voice
   // - Single-Tap Daisy: Stop/Pause or Resume/Replay
   // - Double-Tap Daisy: Jump to Next Section (or Double-Tap Anywhere to Beam Back In when Hidden)
   // - Drag Daisy: Reposition Her Anywhere Horizontally
-  // - Hold on Daisy (0.55s): Open Live Voice Conversation Window Immediately
-  // - Long-Hold on Daisy (1.65s): Dematerialize into Light Particles
-  // - Tap Anywhere Else: Unlock Voice + Look Where You Tapped
+  // - Tap Anywhere Else: Unlock Voice + Look Where You Tapped (no harsh flashes!)
   useEffect(() => {
     const clearHoldTimers = () => {
       if (voiceHoldTimerRef.current !== null) {
         window.clearTimeout(voiceHoldTimerRef.current);
         voiceHoldTimerRef.current = null;
       }
-      if (dismissHoldTimerRef.current !== null) {
-        window.clearTimeout(dismissHoldTimerRef.current);
-        dismissHoldTimerRef.current = null;
+    };
+
+    const onContextMenu = (e: MouseEvent) => {
+      if (pointerDownInfoRef.current?.onAvatar || isWalkieHoldingRef.current) {
+        e.preventDefault();
       }
     };
 
@@ -2049,6 +2059,7 @@ export function SolvexHolographicGuide({
 
       if (onAvatar && isAvatarVisibleRef.current) {
         clearHoldTimers();
+        // Snappy 210ms press-and-hold threshold -> activates Walkie-Talkie while held!
         voiceHoldTimerRef.current = window.setTimeout(() => {
           if (
             !isDraggingRef.current &&
@@ -2056,20 +2067,9 @@ export function SolvexHolographicGuide({
             pointerDownInfoRef.current?.onAvatar
           ) {
             holdActionTriggeredRef.current = true;
-            activatePushToTalk();
+            startWalkieTalkieRecording();
           }
-        }, 550);
-
-        dismissHoldTimerRef.current = window.setTimeout(() => {
-          if (
-            !isDraggingRef.current &&
-            !pinchStateRef.current.active &&
-            pointerDownInfoRef.current?.onAvatar
-          ) {
-            holdActionTriggeredRef.current = true;
-            dematerializeDaisy();
-          }
-        }, 1650);
+        }, 210);
       }
     };
 
@@ -2080,7 +2080,7 @@ export function SolvexHolographicGuide({
       const ny = (e.clientY / vh) * 2 - 1;
       setPointerNdc({ x: nx, y: ny });
 
-      if (pinchStateRef.current.active) return;
+      if (pinchStateRef.current.active || isWalkieHoldingRef.current) return;
 
       const down = pointerDownInfoRef.current;
       if (!down || !down.onAvatar || down.pointerId !== e.pointerId) return;
@@ -2103,6 +2103,13 @@ export function SolvexHolographicGuide({
 
     const onPointerUp = (e: PointerEvent) => {
       clearHoldTimers();
+
+      // Walkie-Talkie release -> immediately stop mic & send spoken question!
+      if (isWalkieHoldingRef.current) {
+        pointerDownInfoRef.current = null;
+        stopWalkieTalkieAndProcess();
+        return;
+      }
 
       if (pinchStateRef.current.active) {
         pointerDownInfoRef.current = null;
@@ -2140,7 +2147,6 @@ export function SolvexHolographicGuide({
         lastAnyTapTimeRef.current = now;
         if (down.onAvatar || isDoubleAny) {
           rematerializeDaisy();
-          canvasRef.current?.triggerTouchRipple({ u, v });
         }
         return;
       }
@@ -2153,7 +2159,6 @@ export function SolvexHolographicGuide({
             singleTapTimerRef.current = null;
           }
           jumpToNextSection();
-          canvasRef.current?.triggerTouchRipple({ u, v });
           return;
         }
 
@@ -2161,8 +2166,17 @@ export function SolvexHolographicGuide({
         singleTapTimerRef.current = window.setTimeout(() => {
           singleTapTimerRef.current = null;
 
-          if (isListeningRef.current) {
+          if (isListeningRef.current || isSynthSpeakingRef.current) {
+            stopSynthSpeech();
             closeConversationWindow();
+            setIsSpeaking(false);
+            setHighlightedElement(null);
+            setGestureOverride('welcome');
+            canvasRef.current?.setVocalFeatures({
+              jawOpen: 0,
+              lipWidth: 0.45,
+              vocalEnergy: 0,
+            });
             scheduleIdleHabit();
             return;
           }
@@ -2182,7 +2196,6 @@ export function SolvexHolographicGuide({
               lipWidth: 0.45,
               vocalEnergy: 0,
             });
-            canvasRef.current?.triggerTouchRipple({ u, v });
             scheduleIdleHabit();
           } else if (walkthroughStatusRef.current === 'paused') {
             stopSynthSpeech();
@@ -2203,10 +2216,8 @@ export function SolvexHolographicGuide({
               }
             }
             void attemptPlayDaisyAudio(virtualTimeRef.current);
-            canvasRef.current?.triggerTouchRipple({ u, v });
           } else {
             jumpToCueIndex(0);
-            canvasRef.current?.triggerTouchRipple({ u, v });
           }
         }, 260);
         return;
@@ -2224,12 +2235,16 @@ export function SolvexHolographicGuide({
 
     const onPointerCancel = () => {
       clearHoldTimers();
+      if (isWalkieHoldingRef.current) {
+        stopWalkieTalkieAndProcess();
+      }
       isDraggingRef.current = false;
       dragPointerIdRef.current = null;
       pointerDownInfoRef.current = null;
       canvasRef.current?.setDragging(false);
     };
 
+    window.addEventListener('contextmenu', onContextMenu);
     window.addEventListener('pointerdown', onPointerDown, { passive: true });
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerup', onPointerUp, { passive: true });
@@ -2239,22 +2254,23 @@ export function SolvexHolographicGuide({
       if (singleTapTimerRef.current !== null) {
         window.clearTimeout(singleTapTimerRef.current);
       }
+      window.removeEventListener('contextmenu', onContextMenu);
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerCancel);
     };
   }, [
-    activatePushToTalk,
     attemptPlayDaisyAudio,
     closeConversationWindow,
-    dematerializeDaisy,
     jumpToCueIndex,
     jumpToNextSection,
     rematerializeDaisy,
     scheduleIdleHabit,
     setHighlightedElement,
+    startWalkieTalkieRecording,
     stopSynthSpeech,
+    stopWalkieTalkieAndProcess,
   ]);
 
   // Pause programmatic auto-scroll gracefully if user manually scrolls
