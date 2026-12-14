@@ -6,6 +6,7 @@ interface NavbarProps {
 }
 
 const TERMINAL_URL = 'https://uarefake.space';
+const GUEST_PREVIEW_URL = 'https://uarefake.space/guest-preview?source=uarefake.com';
 const WORKSPACE_URL = 'https://uarefake.space/workspace';
 
 const NAV_LINKS = [
@@ -84,6 +85,14 @@ export function Navbar({ activeSection }: NavbarProps) {
             Open Terminal
           </a>
           <a
+            href={GUEST_PREVIEW_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hidden lg:inline-flex items-center justify-center rounded-md bg-cyan-600 px-4 py-2 text-sm font-semibold text-white whitespace-nowrap shrink-0 transition-colors duration-150 hover:bg-cyan-500"
+          >
+            Enter as Guest
+          </a>
+          <a
             href={WORKSPACE_URL}
             target="_blank"
             rel="noopener noreferrer"
@@ -137,6 +146,15 @@ export function Navbar({ activeSection }: NavbarProps) {
               className="mt-3 flex min-h-[44px] items-center justify-center rounded-md border border-cyan-400/40 bg-cyan-950/50 px-4 py-2.5 text-sm font-semibold text-cyan-200 transition-colors hover:bg-cyan-900/60"
             >
               Open SOLVEX Terminal
+            </a>
+            <a
+              href={GUEST_PREVIEW_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={handleLinkClick}
+              className="flex min-h-[44px] items-center justify-center rounded-md bg-cyan-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-cyan-500"
+            >
+              Enter as Guest
             </a>
             <a
               href={WORKSPACE_URL}
