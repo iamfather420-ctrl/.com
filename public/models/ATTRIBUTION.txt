@@ -1,6 +1,6 @@
-3D character asset: “Woman in Knit Sweater and Jeans” by Grab3D
-Source: https://grab3d.com/models/characters/woman-in-sweater/
-Rigged GLB: https://grab3d.com/dl/woman-in-sweater-rigged/woman-in-sweater-rigged.glb
+3D character asset: “Casual Woman” by Grab3D
+Source: https://grab3d.com/models/characters/woman/
+Rigged GLB: https://grab3d.com/dl/woman-rigged/woman-rigged.glb
 License: CC0 1.0 Universal (public domain dedication)
 License details: https://creativecommons.org/publicdomain/zero/1.0/
-The model's original skin, hair and clothing colors are retained; SOLVEX adds its own holographic lighting and interaction effects.
+The character is a stylized, high-detail female presenter model with textured auburn hair, rust blazer, white top and navy trousers. SOLVEX retains her natural material colors and adds its own holographic lighting and interaction effects.
