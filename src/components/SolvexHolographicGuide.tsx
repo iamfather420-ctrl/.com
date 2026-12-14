@@ -151,6 +151,12 @@ export function SolvexHolographicGuide({
   const abortRef = useRef<AbortController | null>(null);
   const manualScrollRef = useRef(false);
 
+  useEffect(() => {
+    // Open with a visible welcome; narration begins after the visitor taps Start,
+    // which avoids relying on browser autoplay permission for speech.
+    setIsOpen(true);
+  }, []);
+
   const speak = (text: string) => {
     if (!voiceEnabled || !('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
