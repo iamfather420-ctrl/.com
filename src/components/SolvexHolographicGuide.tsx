@@ -344,7 +344,7 @@ export function SolvexHolographicGuide({
         .solvex-guide-launch { display:flex; align-items:center; gap:10px; border:1px solid rgba(103,232,249,.55); border-radius:999px; padding:10px 16px 10px 10px; background:rgba(3,12,24,.94); color:#e0fbff; box-shadow:0 0 26px rgba(34,211,238,.22),0 12px 40px rgba(0,0,0,.45); cursor:pointer; }
         .solvex-guide-launch:hover { border-color:#a5f3fc; box-shadow:0 0 34px rgba(34,211,238,.34),0 12px 40px rgba(0,0,0,.5); }
         .solvex-guide-orb { width:38px; height:38px; display:grid; place-items:center; border-radius:50%; background:radial-gradient(circle at 35% 30%,#ecfeff,#22d3ee 38%,#075985 72%,#020617); color:#00131b; box-shadow:0 0 18px rgba(34,211,238,.7); }
-        .solvex-guide-panel { width:min(390px,calc(100vw - 24px)); max-height:min(76vh,720px); overflow:hidden; border:1px solid rgba(103,232,249,.38); border-radius:22px; background:linear-gradient(155deg,rgba(7,19,34,.97),rgba(2,7,17,.98) 65%); box-shadow:0 0 45px rgba(8,145,178,.2),0 24px 80px rgba(0,0,0,.62); backdrop-filter:blur(18px); }
+        .solvex-guide-panel { width:min(390px,calc(100vw - 24px)); max-height:min(76vh,720px); overflow-x:hidden; overflow-y:auto; border:1px solid rgba(103,232,249,.38); border-radius:22px; background:linear-gradient(155deg,rgba(7,19,34,.97),rgba(2,7,17,.98) 65%); box-shadow:0 0 45px rgba(8,145,178,.2),0 24px 80px rgba(0,0,0,.62); backdrop-filter:blur(18px); }
         .solvex-guide-head { display:flex; align-items:center; justify-content:space-between; padding:13px 15px; border-bottom:1px solid rgba(148,163,184,.15); }
         .solvex-guide-stage { position:relative; display:flex; align-items:center; justify-content:center; min-height:190px; overflow:hidden; background:radial-gradient(ellipse at 50% 70%,rgba(8,145,178,.18),transparent 62%),linear-gradient(180deg,rgba(8,47,73,.15),transparent); }
         .solvex-guide-grid { position:absolute; inset:auto 0 0; height:50px; opacity:.4; background:repeating-linear-gradient(90deg,transparent 0 28px,rgba(34,211,238,.24) 29px 30px),linear-gradient(0deg,rgba(34,211,238,.12),transparent); transform:perspective(100px) rotateX(55deg); transform-origin:bottom; }
@@ -405,7 +405,7 @@ export function SolvexHolographicGuide({
 
           <div className="solvex-guide-stage">
             <div className="solvex-guide-grid" />
-            <div className={`solvex-guide-figure ${isTouring ? 'is-walking' : 'is-pointing'}`} aria-hidden="true">
+            <div className={`solvex-guide-figure ${isTouring ? 'is-walking is-pointing' : 'is-pointing'}`} aria-hidden="true">
               <svg viewBox="0 0 124 174" role="img">
                 <defs>
                   <linearGradient id="solvex-holo-fill" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#ecfeff" stopOpacity=".8" /><stop offset="45%" stopColor="#22d3ee" stopOpacity=".2" /><stop offset="100%" stopColor="#0e7490" stopOpacity=".45" /></linearGradient>
