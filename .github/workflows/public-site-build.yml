@@ -1,4 +1,4 @@
-name: Public site build validation
+name: Public site build validation # PR validation
 
 on:
   pull_request:
