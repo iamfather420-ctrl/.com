@@ -124,7 +124,7 @@ export function SolvexHolographicGuide() {
     let walkAction: THREE.AnimationAction | null = null;
     let activeAction: THREE.AnimationAction | null = null;
     gltfLoader.load(
-      'https://bake3d.ai/samples/free/bake3d-person-animated.glb',
+      '/models/solvex-guide.glb',
       (gltf) => {
         if (disposed) return;
         loadedHuman = gltf.scene;
