@@ -95,6 +95,23 @@ export function SolvexHolographicGuide() {
   const [question, setQuestion] = useState('');
   const [caption, setCaption] = useState('Hi, I’m Daisy. I can show you around, or you can ask me anything about what you’re seeing.');
   const manualScroll = useRef(false);
+  const preferredVoice = useRef<SpeechSynthesisVoice | null>(null);
+
+  useEffect(() => {
+    if (!('speechSynthesis' in window)) return;
+    const chooseVoice = () => {
+      const voices = window.speechSynthesis.getVoices();
+      const english = voices.filter(v => /^en(-|_)/i.test(v.lang));
+      const preferred = /samantha|ava|jenny|aria|zira|sara|female|google.*(us|english)|microsoft.*(jenny|aria)/i;
+      preferredVoice.current = english.find(v => preferred.test(v.name))
+        || english.find(v => /natural|neural|enhanced/i.test(v.name))
+        || english[0]
+        || null;
+    };
+    chooseVoice();
+    window.speechSynthesis.addEventListener('voiceschanged', chooseVoice);
+    return () => window.speechSynthesis.removeEventListener('voiceschanged', chooseVoice);
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -244,12 +261,6 @@ export function SolvexHolographicGuide() {
         headBone.rotation.y = headBase.y + .055 * Math.sin(t * .48) + pointerX * .06;
         headBone.rotation.x = headBase.x + .025 * Math.sin(t * .7);
       }
-      if (talking && (rig as typeof rig & { talkAction?: THREE.AnimationAction | null }).talkAction && activeAction !== (rig as typeof rig & { talkAction?: THREE.AnimationAction | null }).talkAction) {
-        const speechAction = (rig as typeof rig & { talkAction?: THREE.AnimationAction | null }).talkAction!;
-        activeAction?.fadeOut(.2); speechAction.reset().fadeIn(.2).play(); activeAction = speechAction;
-      } else if (!talking && activeAction === (rig as typeof rig & { talkAction?: THREE.AnimationAction | null }).talkAction && idleAction) {
-        activeAction?.fadeOut(.2); idleAction.reset().fadeIn(.2).play(); activeAction = idleAction;
-      }
       rig.human.position.y = .025 * Math.sin(t * 2.1);
       rig.human.rotation.y = -.08 + .035 * Math.sin(t * .5);
       rig.human.position.x = .95 + (walking ? .08 * Math.sin(t * 3) : 0);
@@ -280,10 +291,7 @@ export function SolvexHolographicGuide() {
     if (!voice || !('speechSynthesis' in window)) return;
     const synth = window.speechSynthesis; synth.cancel();
     const utterance = new SpeechSynthesisUtterance(line);
-    const voices = synth.getVoices();
-    const preferred = /samantha|ava|jenny|aria|zira|sara|female|google.*(us|english)|microsoft.*(jenny|aria)/i;
-    const english = voices.filter(v => /^en(-|_)/i.test(v.lang));
-    utterance.voice = english.find(v => preferred.test(v.name)) || english.find(v => /natural|neural|enhanced/i.test(v.name)) || english[0] || null;
+    utterance.voice = preferredVoice.current || null;
     utterance.rate = 0.96; utterance.pitch = 1.02; utterance.volume = 0.96;
     synth.speak(utterance);
   };
