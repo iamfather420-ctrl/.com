@@ -1,7 +1,7 @@
 export function InfiniteSpaceVisual() {
   return (
     <div
-      className="relative mx-auto flex aspect-square w-full max-w-[220px] items-center justify-center select-none"
+      className="relative mx-auto flex aspect-square w-full max-w-[440px] items-center justify-center select-none"
       aria-hidden="true"
     >
       {/* Subtle radial depth behind geometric rings */}
