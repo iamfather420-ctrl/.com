@@ -5,7 +5,6 @@ interface NavbarProps {
   activeSection: string;
 }
 
-const TERMINAL_URL = 'https://uarefake.space';
 const GUEST_PREVIEW_URL = 'https://uarefake.space/guest-preview?source=uarefake.com';
 const WORKSPACE_URL = 'https://uarefake.space/workspace';
 
@@ -77,7 +76,7 @@ export function Navbar({ activeSection }: NavbarProps) {
         {/* Zone 3: Single Primary Marketplace CTA (Desktop) & Mobile Menu Button */}
         <div className="flex items-center gap-3 shrink-0">
           <a
-            href={TERMINAL_URL}
+            href={GUEST_PREVIEW_URL}
             target="_blank"
             rel="noopener noreferrer"
             className="hidden lg:inline-flex items-center justify-center rounded-md border border-cyan-400/40 bg-cyan-950/50 px-4 py-2 text-sm font-semibold text-cyan-200 whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-cyan-300 hover:bg-cyan-900/60"
