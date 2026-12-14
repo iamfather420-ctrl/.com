@@ -32,11 +32,11 @@ const ttsAi = new GoogleGenAI({
   },
 });
 
-// Voice profile calibrated directly against Daisy's walkthrough MP3:
-// Polished Southern Irish female narrator, early 30s, medium-low velvety warm timbre,
-// calm, poised, unhurried, crisp clear corporate tour articulation.
+// Voice profile calibrated directly against Daisy's second voice upload (for-those-of-you-visiting-to-explore...wav):
+// Neutral General American female narrator, late 20s to early 30s, steady ~195 Hz medium pitch,
+// smooth clear studio timbre, calm, poised, informative corporate guide cadence.
 const DAISY_TOUR_VOICE_STYLE =
-  'Polished Southern Irish female narrator in her early 30s with a natural subtle Republic of Ireland accent and gentle melodic lilt. Medium-low, smooth, warm velvety pitch. Calm, poised, inviting, confident, and measured unhurried pace with crisp, clear articulation.';
+  'Calm, clear, neutral General American female narrator in her late 20s to early 30s. Steady medium pitch around 195 Hz, clean smooth studio voice with crisp natural articulation, poised and informative corporate presentation tone, unhurried even cadence with gentle natural pauses, zero theatricality or foreign accent coloration.';
 
 // In-memory LRU cache for synthesized WAV audio so repeated answers play instantaneously
 const TTS_CACHE_LIMIT = 48;
@@ -92,7 +92,7 @@ async function synthesizeDaisyWav(text: string): Promise<Buffer> {
         responseModalities: ['AUDIO'],
         speechConfig: {
           voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: 'Kore' },
+            prebuiltVoiceConfig: { voiceName: 'Zephyr' },
           },
         },
       },

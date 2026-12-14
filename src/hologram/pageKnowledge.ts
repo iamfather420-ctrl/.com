@@ -255,6 +255,47 @@ function buildPageTopics(): PageTopicEntry[] {
       gesture: 'pointLeft',
     },
 
+    // === ACCESS PATHWAYS: GUEST PROFILE, BUSINESS INQUIRY & PARTNERSHIP ===
+    {
+      id: 'guest-profile-access',
+      sectionId: 'contact',
+      selector: '[data-daisy-target="guest-profile-button"]',
+      title: 'Guest Profile & RAN Testing Environment',
+      phrases: [
+        'guest profile',
+        'guest account',
+        'guest environment',
+        'guest access',
+        'experience ran',
+        'no account registration',
+        'testing experience',
+        'guest',
+      ],
+      keywords: ['guest', 'profile', 'ran', 'trial', 'demo', 'test', 'testing', 'registration', 'explore'],
+      spokenAnswer:
+        'Right here is the Guest Profile button. You can select it to enter the guest environment, explore SOLVEX, experience RAN, and access the available testing experience with no account registration required.',
+      gesture: 'pointLeft',
+    },
+    {
+      id: 'partnership-access',
+      sectionId: 'contact',
+      selector: '[data-daisy-target="partnership-button"]',
+      title: 'Partnership Information & Access',
+      phrases: [
+        'partnership',
+        'partnership access',
+        'partnership inquiry',
+        'develop a partnership',
+        'working with us',
+        'collaboration',
+        'partner with',
+      ],
+      keywords: ['partnership', 'partner', 'collaborate', 'collaboration', 'alliance', 'joint'],
+      spokenAnswer:
+        'Here is the Partnership Access pathway. Select Partnership Inquiry to connect directly with our team about working with us, developing a partnership, or exploring what collaboration could look like.',
+      gesture: 'pointLeft',
+    },
+
     // === CONTACT & INTAKE ===
     {
       id: 'contact-section',
@@ -264,14 +305,15 @@ function buildPageTopics(): PageTopicEntry[] {
       phrases: [
         'contact form',
         'business inquiries',
+        'business inquiry',
         'public inquiry',
         'inquiry types',
         'environment boundary',
         'how do i contact',
       ],
-      keywords: ['contact', 'inquiry', 'inquiries', 'form', 'partnership', 'email', 'reach', 'submit', 'intake', 'receipt'],
+      keywords: ['contact', 'inquiry', 'inquiries', 'form', 'email', 'reach', 'submit', 'intake', 'receipt'],
       spokenAnswer:
-        'The Public Contact section lets you submit general business, partnership, commercial, or marketplace inquiries directly to the SOLVEX business intake service for review. It serves public communication on uarefake.com only and is completely separate from operational problem execution on uarefake.space.',
+        'Here is the Business Inquiry access and public inquiry form on uarefake.com. Organizations can bring forward specific operational challenges and explore how SOLVEX can develop solutions around actual business requirements, while operational execution remains separate on uarefake.space.',
       gesture: 'pointLeft',
     },
 

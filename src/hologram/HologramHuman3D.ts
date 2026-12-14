@@ -1,32 +1,67 @@
 import * as THREE from 'three';
 import type { HologramGesture, WalkthroughSectionId } from './daisyAdapter';
-import welcomeImgUrl from '../assets/images/hologram_welcome_1797238716073.jpg';
-import pointImgUrl from '../assets/images/hologram_point_1797238781729.jpg';
-import touchImgUrl from '../assets/images/hologram_touch_1797238749291.jpg';
-import walkImgUrl from '../assets/images/hologram_walk_1797238748851.jpg';
-import presentImgUrl from '../assets/images/hologram_present_1797242565091.jpg';
-import listenImgUrl from '../assets/images/hologram_listen_1797242565343.jpg';
+import welcomeImgUrl from '../assets/images/daisy_avatar_welcome_1797262046733.jpg';
+import pointImgUrl from '../assets/images/daisy_avatar_point_1797262071271.jpg';
+import touchImgUrl from '../assets/images/daisy_avatar_touch_1797262072733.jpg';
+import walkImgUrl from '../assets/images/daisy_avatar_walk_1797262075476.jpg';
+import presentImgUrl from '../assets/images/daisy_avatar_present_1797262075768.jpg';
+import listenImgUrl from '../assets/images/daisy_avatar_listen_1797262075387.jpg';
+import pointLookImgUrl from '../assets/images/daisy_point_look_1797269435692.jpg';
+import sidewaysPointImgUrl from '../assets/images/daisy_sideways_point_1797269434692.jpg';
+import lookLeftImgUrl from '../assets/images/daisy_look_left_1797269460343.jpg';
+import lookRightImgUrl from '../assets/images/daisy_look_side_1797269435072.jpg';
 
 export type ExtendedHologramGesture = HologramGesture | 'touchScreen' | 'listen';
 
-type PoseKey = 'welcome' | 'point' | 'touch' | 'walk' | 'present' | 'listen';
+type PoseKey =
+  | 'welcome'
+  | 'point'
+  | 'pointLook'
+  | 'sidewaysPoint'
+  | 'lookLeft'
+  | 'lookRight'
+  | 'touch'
+  | 'walk'
+  | 'present'
+  | 'listen';
 
-// Pixel-verified lip seam Y coordinate in WebGL UV space for all 6 896x1200 Daisy portraits
+// Pixel-verified lip seam X & Y coordinates in WebGL UV space for all 10 896x1200 Daisy portraits
+const POSE_MOUTH_X: Record<PoseKey, number> = {
+  welcome: 0.504,
+  touch: 0.504,
+  point: 0.502,
+  pointLook: 0.4622,
+  sidewaysPoint: 0.4621,
+  lookLeft: 0.4531,
+  lookRight: 0.5346,
+  walk: 0.504,
+  present: 0.504,
+  listen: 0.504,
+};
+
 const POSE_MOUTH_Y: Record<PoseKey, number> = {
   welcome: 0.8442,
   touch: 0.8442,
   point: 0.841,
+  pointLook: 0.8433,
+  sidewaysPoint: 0.8417,
+  lookLeft: 0.85,
+  lookRight: 0.8475,
   walk: 0.841,
   present: 0.841,
   listen: 0.841,
 };
 
 // 1 = source portrait already shows natural photographic upper teeth (welcome/touch)
-// 0 = source portrait has naturally closed lips (point/walk/present/listen)
+// 0 = source portrait has naturally closed lips
 const POSE_IS_SMILE: Record<PoseKey, number> = {
   welcome: 1.0,
   touch: 1.0,
   point: 0.0,
+  pointLook: 0.0,
+  sidewaysPoint: 0.0,
+  lookLeft: 0.0,
+  lookRight: 0.0,
   walk: 0.0,
   present: 0.0,
   listen: 0.0,
@@ -70,6 +105,8 @@ export interface HologramSceneState {
   visible?: boolean;     // true = materialized, false = dissolved into particles
   isListening?: boolean; // true while actively listening to visitor voice
   isIdle?: boolean;      // true when paused/finished for subtle lifelike idle habits
+  facingRight?: boolean; // true when standing left and pointing right so laser never points behind her
+  pointLookStyle?: 'headTurn' | 'sidewaysLook'; // head-only gaze turn vs sideways body turn while pointing
 }
 
 export interface HologramSceneCallbacks {
@@ -137,9 +174,12 @@ const HOLO_KINEMATIC_VERT = /* glsl */ `
   uniform float uWalkDir;
   uniform float uJawOpen;
   uniform float uVocalEnergy;
+  uniform float uMouthX;
   uniform float uLookX;
   uniform float uLookY;
   uniform float uHeadTilt;
+  uniform vec2 uHairMotion;
+  uniform float uHairFlutter;
   uniform float uReducedMotion;
 
   varying vec2 vUv;
@@ -155,45 +195,54 @@ const HOLO_KINEMATIC_VERT = /* glsl */ `
     vUv = uv;
     vec3 pos = position;
 
-    // Subtle 3D sculptural curvature so the hologram has natural physical depth
+    // Subtle 3D sculptural curvature so the hologram has natural cylindrical volume
     float cx = (uv.x - 0.5) * 2.0;
-    pos.z += (1.0 - cx * cx) * 0.12;
+    pos.z += (1.0 - cx * cx) * 0.13;
 
     if (uReducedMotion < 0.5) {
       // Plane dimensions: PlaneGeometry(1.56, 2.08) -> x in [-0.78, 0.78], y in [-1.04, 1.04]
-      vec2 neckPivot = vec2(0.006, (0.812 - 0.5) * 2.08);
+      vec2 upperSpinePivot = vec2(0.0, (0.76 - 0.5) * 2.08);
       vec2 leftKneePivot = vec2((0.468 - 0.5) * 1.56, (0.39 - 0.5) * 2.08);
       vec2 rightKneePivot = vec2((0.532 - 0.5) * 1.56, (0.39 - 0.5) * 2.08);
 
       // 1. Subtle, natural human breathing (chest expands gently; shoulders lift minimally)
       float chestW = exp(-pow((uv.y - 0.675) / 0.085, 2.0)) * exp(-pow((uv.x - 0.504) / 0.14, 2.0));
-      pos.z += chestW * (uBreath * 0.016);
-      pos.y += smoothstep(0.60, 0.80, uv.y) * uBreath * 0.006;
+      pos.z += chestW * (uBreath * 0.015);
+      pos.y += smoothstep(0.60, 0.80, uv.y) * uBreath * 0.005;
 
-      // 2. Rigid-Skull Head & Neck Articulation (solid head unit — no rubbery stretching!)
-      float headRigidW = smoothstep(0.798, 0.832, uv.y);
-      float headRoll = uHeadTilt * 0.032 - uLookX * 0.028;
-      pos.xy = mix(pos.xy, rotate2D(pos.xy, neckPivot, headRoll), headRigidW);
+      // 2. Smooth Anatomically Grounded Upper-Body & Head Micro-Motion (ZERO neck shearing or kinking!)
+      // All real 3D head/body turns use true multi-angle portraits + whole-rig 3D rotation,
+      // while the vertex shader only applies whisper-gentle organic speaking nod & micro-sway from the upper spine.
+      float gentleSpineW = smoothstep(0.72, 0.86, uv.y);
+      float subtleTilt = uHeadTilt * 0.018;
+      pos.xy = mix(pos.xy, rotate2D(pos.xy, upperSpinePivot, subtleTilt), gentleSpineW);
+      pos.z += gentleSpineW * (uv.y - 0.80) * (uLookY * 0.06 + uVocalEnergy * 0.025);
 
-      vec2 headRel = vec2(uv.x - 0.504, uv.y - 0.875);
-      // Clean rigid head yaw/pitch depth rotation toward where the user taps or looks
-      pos.x += headRigidW * (uLookX * 0.022);
-      pos.y += headRigidW * (uLookY * 0.014);
-      pos.z += headRigidW * (-headRel.x * uLookX * 0.24 + headRel.y * uLookY * 0.16);
-
-      // Clean subtle jaw-hinge vertical micro-drop strictly synced to spoken vowels
-      float chinW = exp(-pow((uv.x - 0.504) / 0.028, 2.0))
-        * smoothstep(0.844, 0.832, uv.y)
+      // Clean subtle jaw-hinge vertical micro-drop locked to the active pose's exact mouth X
+      float chinW = exp(-pow((uv.x - uMouthX) / 0.028, 2.0))
+        * smoothstep(0.848, 0.834, uv.y)
         * smoothstep(0.808, 0.824, uv.y);
-      pos.y -= chinW * uJawOpen * 0.011;
+      pos.y -= chinW * uJawOpen * 0.010;
 
-      // 3. Whisper-subtle motion ONLY on the distant outer floating hair tips (never touches face/shoulders!)
-      float hairTipsW = smoothstep(0.64, 0.82, uv.x) * smoothstep(0.68, 0.88, uv.y);
-      pos.x += hairTipsW * sin(uTime * 1.15 + uv.y * 5.0) * 0.008;
-      pos.y += hairTipsW * cos(uTime * 0.95 + uv.x * 4.5) * 0.005;
+      // 3. Natural Spring-Damped Flowing Hair Bounce & Sway strictly on Daisy's flowing lavender hair plume!
+      // Anchored smoothly near her crown/ear (x ~ 0.56) and flexing naturally out to the free-floating tips (x ~ 0.80),
+      // while keeping her entire face, neck, shoulders, and daisy flower 100% untouched!
+      float faceHeadLock = exp(-pow((uv.x - uMouthX) / 0.085, 2.0)) * exp(-pow((uv.y - 0.865) / 0.068, 2.0));
+      float mainHairPlume = smoothstep(0.555, 0.655, uv.x) * smoothstep(0.85, 0.72, uv.x)
+        * smoothstep(0.67, 0.76, uv.y) * smoothstep(0.97, 0.89, uv.y);
+      float crownWisps = smoothstep(0.925, 0.97, uv.y) * smoothstep(0.38, 0.47, uv.x) * smoothstep(0.64, 0.55, uv.x);
+      float tipFreedom = smoothstep(0.55, 0.76, uv.x);
+      float hairBounceMask = clamp(mainHairPlume * (0.45 + 0.55 * tipFreedom) + crownWisps * 0.25, 0.0, 1.0)
+        * (1.0 - faceHeadLock);
 
-      // 4. Crisp, Non-Smearing Lower-Leg Walking Stride (strictly where the two legs are separated!)
-      if (uWalkBlend > 0.01) {
+      float strandWave = sin(uTime * 2.9 + uv.y * 14.0 - uv.x * 9.0);
+      float strandWave2 = cos(uTime * 2.2 + uv.x * 12.0 + uv.y * 8.0);
+      pos.x += hairBounceMask * (uHairMotion.x * 0.048 + strandWave * (0.007 + uHairFlutter * 0.013));
+      pos.y += hairBounceMask * (uHairMotion.y * 0.046 + strandWave2 * (0.005 + uHairFlutter * 0.010));
+      pos.z += hairBounceMask * (abs(uHairMotion.x) * 0.022 + strandWave * 0.008 * (0.5 + uHairFlutter));
+
+      // 4. Crisp, Non-Smearing Lower-Leg Walking Stride strictly coupled to real screen scroll
+      if (uWalkBlend > 0.005) {
         float lowerLegZone = 1.0 - smoothstep(0.32, 0.42, uv.y);
         float ankleDown = 1.0 - smoothstep(0.14, 0.26, uv.y);
         // Tight non-overlapping L/R masks across the center gap between legs (x = 0.50)
@@ -206,14 +255,14 @@ const HOLO_KINEMATIC_VERT = /* glsl */ `
         float swingLiftL = pow(max(0.0, cos(uWalkPhase)), 1.4);
         float swingLiftR = pow(max(0.0, -cos(uWalkPhase)), 1.4);
 
-        pos.xy = mix(pos.xy, rotate2D(pos.xy, leftKneePivot, strideL * 0.034 * uWalkBlend * uWalkDir), leftLegW);
-        pos.xy = mix(pos.xy, rotate2D(pos.xy, rightKneePivot, strideR * 0.034 * uWalkBlend * uWalkDir), rightLegW);
+        pos.xy = mix(pos.xy, rotate2D(pos.xy, leftKneePivot, strideL * 0.040 * uWalkBlend * uWalkDir), leftLegW);
+        pos.xy = mix(pos.xy, rotate2D(pos.xy, rightKneePivot, strideR * 0.040 * uWalkBlend * uWalkDir), rightLegW);
 
-        pos.y += leftLegW * (0.018 + ankleDown * 0.022) * swingLiftL * uWalkBlend;
-        pos.y += rightLegW * (0.018 + ankleDown * 0.022) * swingLiftR * uWalkBlend;
+        pos.y += leftLegW * (0.020 + ankleDown * 0.024) * swingLiftL * uWalkBlend;
+        pos.y += rightLegW * (0.020 + ankleDown * 0.024) * swingLiftR * uWalkBlend;
 
-        pos.z += leftLegW * strideL * 0.085 * uWalkBlend * uWalkDir;
-        pos.z += rightLegW * strideR * 0.085 * uWalkBlend * uWalkDir;
+        pos.z += leftLegW * strideL * 0.095 * uWalkBlend * uWalkDir;
+        pos.z += rightLegW * strideR * 0.095 * uWalkBlend * uWalkDir;
       }
     }
 
@@ -240,11 +289,14 @@ const HOLO_KINEMATIC_FRAG = /* glsl */ `
   uniform float uJawOpen;
   uniform float uLipWidth;
   uniform float uVocalEnergy;
+  uniform float uMouthX;
   uniform float uMouthY;
   uniform float uPoseSmile;
   uniform float uBlink;
   uniform float uLookX;
   uniform float uLookY;
+  uniform vec2 uHairMotion;
+  uniform float uHairFlutter;
   uniform float uTouchGlow;
   uniform float uReducedMotion;
   uniform vec3 uAuraColor;
@@ -256,30 +308,26 @@ const HOLO_KINEMATIC_FRAG = /* glsl */ `
     float animT = uReducedMotion > 0.5 ? 0.0 : uTime;
     vec2 sampleUv = vUv;
 
-    // Pixel-measured exact eye centers on all 4 896x1200 Daisy portraits
-    float leftEyeD = length((vUv - vec2(0.466, 0.881)) * vec2(1.0, 2.0));
-    float rightEyeD = length((vUv - vec2(0.534, 0.880)) * vec2(1.0, 2.0));
+    // Eye centers tracked cleanly relative to the active pose's face alignment
+    float leftEyeD = length((vUv - vec2(uMouthX - 0.036, 0.882)) * vec2(1.0, 2.0));
+    float rightEyeD = length((vUv - vec2(uMouthX + 0.032, 0.881)) * vec2(1.0, 2.0));
     float eyeZone = smoothstep(0.022, 0.006, min(leftEyeD, rightEyeD));
 
-    // Pixel-measured exact lip seam center (~0.504, uMouthY where uMouthY is 0.8442 or 0.8410)
-    vec2 mouthCenter = vec2(0.504, uMouthY);
+    // Exact pixel-measured lip seam center per pose (interpolates cleanly across front & turned head angles!)
+    vec2 mouthCenter = vec2(uMouthX, uMouthY);
     vec2 mDelta = vUv - mouthCenter;
 
-    // Smooth horizontal width of mouth opening (anchored cleanly at mouth corners ~+/-0.022)
-    float halfMouthW = mix(0.0155, 0.0215, clamp(uLipWidth, 0.0, 1.0));
+    // Smooth horizontal width of mouth opening
+    float halfMouthW = mix(0.0145, 0.0205, clamp(uLipWidth, 0.0, 1.0));
     float cornerTaper = exp(-pow(mDelta.x / (halfMouthW * 1.18), 2.0));
-    // Realistic lip opening height: 0 when silent/closed, up to ~0.0085 UV (~10px on 1200px face) on wide vowels
     float openAmp = clamp(uJawOpen, 0.0, 1.0) * 0.0084;
 
-    // Natural curved upper & lower inner-lip boundaries (parabolic human mouth arch)
-    // On open-smile poses (welcome/touch), keep the upper inner boundary right under her REAL photographic teeth!
     float xNorm = clamp(mDelta.x / max(halfMouthW, 0.005), -1.25, 1.25);
     float arch = max(0.0, 1.0 - xNorm * xNorm);
     float smileUpperOffset = mix(0.0006, -0.0014, uPoseSmile);
     float upperInnerY = arch * (openAmp * mix(0.24, 0.08, uPoseSmile) + smileUpperOffset);
     float lowerInnerY = -arch * (openAmp * 0.96 + 0.0006);
 
-    // Inside-mouth mask: strictly between upper and lower parted lips when speaking
     float inMouthX = smoothstep(1.02, 0.72, abs(xNorm));
     float belowUpperLip = smoothstep(upperInnerY + 0.0013, upperInnerY - 0.0010, mDelta.y);
     float aboveLowerLip = smoothstep(lowerInnerY - 0.0013, lowerInnerY + 0.0010, mDelta.y);
@@ -287,23 +335,33 @@ const HOLO_KINEMATIC_FRAG = /* glsl */ `
     float mouthCavity = inMouthX * belowUpperLip * aboveLowerLip * openGate;
 
     if (uReducedMotion < 0.5) {
-      // Natural iris gaze shift toward tapped point
-      sampleUv -= vec2(uLookX * 0.0046, uLookY * 0.0030) * eyeZone;
+      // Subtle crisp iris gaze micro-shift ONLY inside eyes (zero face warping!)
+      sampleUv -= vec2(uLookX * 0.0032, uLookY * 0.0024) * eyeZone;
+
+      // Natural spring-damped flowing hair strand bounce & sway strictly on her flowing lavender hair plume
+      float faceHairCutout = exp(-pow((vUv.x - uMouthX) / 0.075, 2.0)) * exp(-pow((vUv.y - 0.866) / 0.062, 2.0));
+      float daisyCutoutL = exp(-pow((vUv.x - 0.440) / 0.048, 2.0)) * exp(-pow((vUv.y - 0.908) / 0.040, 2.0));
+      float daisyCutoutR = exp(-pow((vUv.x - 0.535) / 0.048, 2.0)) * exp(-pow((vUv.y - 0.908) / 0.040, 2.0));
+      float plumeMask = smoothstep(0.555, 0.65, vUv.x) * smoothstep(0.85, 0.72, vUv.x)
+        * smoothstep(0.67, 0.76, vUv.y) * smoothstep(0.97, 0.89, vUv.y);
+      float tipLenScale = smoothstep(0.55, 0.76, vUv.x);
+      float hairFragW = plumeMask * (0.40 + 0.60 * tipLenScale)
+        * (1.0 - clamp(faceHairCutout + daisyCutoutL + daisyCutoutR, 0.0, 1.0));
+      float fineStrandWave = sin(animT * 3.6 + vUv.y * 38.0 - vUv.x * 16.0) * (0.0016 + uHairFlutter * 0.0026);
+      sampleUv.x -= hairFragW * (uHairMotion.x * 0.015 + fineStrandWave);
+      sampleUv.y -= hairFragW * (uHairMotion.y * 0.014 + cos(animT * 3.0 + vUv.x * 28.0) * (0.0012 + uHairFlutter * 0.002));
 
       // Legitimate anatomical lip-parting displacement:
-      // 1) Lower lip + chin drop together cleanly below the lip seam (like a real human mandible)
       float belowSeam = smoothstep(0.0018, -0.0022, mDelta.y);
       float chinFalloff = smoothstep(-0.028, -0.0045, mDelta.y);
       float jawDropMask = cornerTaper * belowSeam * chinFalloff;
       sampleUv.y += jawDropMask * openAmp * 0.96;
 
-      // 2) Upper lip lifts subtly on open vowels while nose stays 100% anchored
       float aboveSeam = smoothstep(-0.0015, 0.0025, mDelta.y);
       float noseAnchor = smoothstep(0.0115, 0.0035, mDelta.y);
       float upperLiftMask = cornerTaper * aboveSeam * noseAnchor;
       sampleUv.y -= upperLiftMask * openAmp * mix(0.26, 0.14, uPoseSmile);
 
-      // 3) Subtle corner pursing on round vowels ("oh/oo") vs widening on spread vowels ("ee/ay")
       float cornerZone = exp(-pow(mDelta.y / 0.0095, 2.0)) * exp(-pow(mDelta.x / 0.027, 2.0));
       float shapeDelta = (uLipWidth - 0.45) * openGate;
       sampleUv.x -= mDelta.x * cornerZone * shapeDelta * 0.14;
@@ -329,50 +387,57 @@ const HOLO_KINEMATIC_FRAG = /* glsl */ `
     vec3 rawFaceCol = mix(colA, colB, smoothstep(0.0, 1.0, uBlend));
 
     // CRITICAL: Compute luminance/alpha mask from UNMODIFIED portrait BEFORE mouth & blink shading!
-    // This guarantees opening her mouth or blinking NEVER creates a transparent hole showing blue behind her!
     float edgeX = smoothstep(0.0, 0.075, vUv.x) * smoothstep(1.0, 0.925, vUv.x);
-    float edgeY = smoothstep(0.0, 0.04, vUv.y) * smoothstep(1.0, 0.95, vUv.y);
+    float edgeY = smoothstep(0.0, 0.04, vUv.y) * smoothstep(1.0, 0.985, vUv.y);
     float edgeMask = edgeX * edgeY;
+
+    float faceZone = exp(-pow((vUv.y - 0.875) / 0.088, 2.0)) * exp(-pow((vUv.x - 0.502) / 0.155, 2.0));
+    float daisyZoneL = exp(-pow((vUv.y - 0.908) / 0.058, 2.0)) * exp(-pow((vUv.x - 0.440) / 0.065, 2.0));
+    float daisyZoneR = exp(-pow((vUv.y - 0.908) / 0.058, 2.0)) * exp(-pow((vUv.x - 0.535) / 0.065, 2.0));
+    float daisyZone = max(daisyZoneL, daisyZoneR);
+    float headMaskY = smoothstep(0.790, 0.832, vUv.y);
+    float headMaskX = smoothstep(0.26, 0.36, vUv.x) * smoothstep(0.76, 0.65, vUv.x);
+    float fullHeadZone = headMaskY * headMaskX;
+    float headProtect = clamp(max(max(faceZone, daisyZone), fullHeadZone), 0.0, 1.0);
 
     float rawMaxC = max(rawFaceCol.r, max(rawFaceCol.g, rawFaceCol.b));
     float rawLuma = dot(rawFaceCol, vec3(0.2126, 0.7152, 0.0722));
     float signal = max(rawMaxC, rawLuma);
 
-    float baseAlpha = smoothstep(0.045, 0.36, signal);
+    // Keep Daisy's entire head (skin, dark hair, headset earpiece, eyes & daisy flower) solid and opaque,
+    // while her torso and limbs keep the translucent holographic silhouette.
+    float bodyBaseAlpha = smoothstep(0.045, 0.36, signal);
+    float headBaseAlpha = smoothstep(0.032, 0.115, signal);
+    float baseAlpha = mix(bodyBaseAlpha, headBaseAlpha, headProtect);
     if (baseAlpha * edgeMask < 0.008) discard;
 
     vec3 sampleCol = rawFaceCol;
 
     // Render authentic photorealistic human mouth interior (warm deep oral cavity, natural upper teeth, soft tongue!)
     if (mouthCavity > 0.005 && uReducedMotion < 0.5) {
-      // Normalized vertical position inside the open mouth: 0 at lower inner lip -> 1 at upper inner lip
       float vInMouth = clamp(
         (mDelta.y - lowerInnerY) / max(upperInnerY - lowerInnerY, 0.0015),
         0.0,
         1.0
       );
 
-      // Deep realistic warm-burgundy oral cavity (matches her warm human lips/skin — ZERO blue!)
       vec3 deepCavity = vec3(0.11, 0.04, 0.05);
       vec3 tongueTone = vec3(0.35, 0.15, 0.17);
       float tongueMask = smoothstep(0.58, 0.16, vInMouth) * smoothstep(0.88, 0.25, abs(xNorm)) * smoothstep(0.22, 0.65, uJawOpen);
       vec3 innerMouthCol = mix(deepCavity, tongueTone, tongueMask * 0.52);
 
-      // Only synthesize upper teeth ridge on closed-lip poses (point/walk); open-smile poses keep her real photographic teeth!
       float teethY = smoothstep(0.58, 0.78, vInMouth) * smoothstep(0.99, 0.87, vInMouth);
       float teethX = smoothstep(0.84, 0.32, abs(xNorm));
       float teethMask = teethY * teethX * smoothstep(0.12, 0.36, uJawOpen) * (1.0 - uPoseSmile * 0.85);
       vec3 teethColor = mix(vec3(0.68, 0.66, 0.70), vec3(0.85, 0.84, 0.87), teethX);
       innerMouthCol = mix(innerMouthCol, teethColor, teethMask * 0.76);
 
-      // Soft cast shadow along the upper inner cavity rim
       float upperShadow = smoothstep(0.84, 0.98, vInMouth);
       innerMouthCol *= 1.0 - upperShadow * 0.38;
 
       sampleCol = mix(sampleCol, innerMouthCol, mouthCavity * 0.94);
     }
 
-    // Subtle natural upper/lower lip crease shading even on tiny openings
     float seamProximity = exp(-pow(mDelta.y / 0.0022, 2.0)) * inMouthX * openGate;
     sampleCol *= 1.0 - seamProximity * (1.0 - mouthCavity) * 0.18;
 
@@ -382,16 +447,15 @@ const HOLO_KINEMATIC_FRAG = /* glsl */ `
       sampleCol = mix(sampleCol, eyelidTone, eyeZone * uBlink * 0.82);
     }
 
-    float faceZone = exp(-pow((vUv.y - 0.872) / 0.082, 2.0)) * exp(-pow((vUv.x - 0.504) / 0.13, 2.0));
-    float mouthProtect = exp(-pow((vUv.y - uMouthY) / 0.025, 2.0)) * exp(-pow((vUv.x - 0.504) / 0.045, 2.0));
-    float scanStrength = mix(0.10, 0.018, faceZone);
+    float mouthProtect = exp(-pow((vUv.y - uMouthY) / 0.025, 2.0)) * exp(-pow((vUv.x - uMouthX) / 0.045, 2.0));
+    float scanStrength = mix(0.10, 0.005, headProtect);
     float scanlines = 1.0 - scanStrength * (0.5 + 0.5 * sin(vUv.y * 340.0 - animT * 6.2));
 
     float scanPhase = mod(animT * 0.28, 1.8) - 0.25;
-    float laserBeam = exp(-pow((vUv.y - scanPhase) * 28.0, 2.0)) * smoothstep(0.08, 0.35, signal) * (1.0 - mouthProtect * 0.85);
+    float laserBeam = exp(-pow((vUv.y - scanPhase) * 28.0, 2.0)) * smoothstep(0.08, 0.35, signal) * (1.0 - max(mouthProtect, headProtect * 0.85));
 
-    // Subtle holographic circuitry pulse strictly on body/neck (kept completely off her mouth!)
-    float circuitBoost = smoothstep(0.45, 0.92, signal) * uVocalEnergy * 0.28 * (1.0 - faceZone * 0.8);
+    // Subtle holographic circuitry pulse strictly on body/neck (kept completely off her face & daisy flower!)
+    float circuitBoost = smoothstep(0.45, 0.92, signal) * uVocalEnergy * 0.28 * (1.0 - headProtect * 0.92);
     float gazeFocus = eyeZone * (abs(uLookX) + abs(uLookY)) * 0.20;
 
     float reveal = smoothstep(vUv.y - 0.11, vUv.y + 0.03, uArrival * 1.15);
@@ -400,21 +464,21 @@ const HOLO_KINEMATIC_FRAG = /* glsl */ `
       * step(0.015, uArrival)
       * smoothstep(0.05, 0.25, signal);
 
-    // Subtle mood-adaptive edge tint (never touches her face/mouth skin!)
-    float bodyRim = smoothstep(0.28, 0.78, signal) * (1.0 - faceZone * 0.88);
+    // Subtle mood-adaptive edge tint (never washes out her head, violet eyes, or white/yellow daisy flower!)
+    float bodyRim = smoothstep(0.28, 0.78, signal) * (1.0 - headProtect * 0.96);
     vec3 finalCol = sampleCol * (1.04 + circuitBoost * 0.38);
     finalCol = mix(finalCol, finalCol * (0.76 + uAuraColor * 0.48), bodyRim * 0.28);
     finalCol *= scanlines;
-    finalCol += uAuraColor * (laserBeam * 0.12 + gazeFocus * 0.35 + uTouchGlow * 0.03 * signal * (1.0 - faceZone * 0.7) + uListeningPulse * bodyRim * 0.14);
+    finalCol += uAuraColor * (laserBeam * 0.12 + gazeFocus * 0.35 + uTouchGlow * 0.03 * signal * (1.0 - headProtect * 0.85) + uListeningPulse * bodyRim * 0.14);
     finalCol += mix(uAuraColor, vec3(0.82, 0.96, 1.0), 0.45) * arrivalLine * 0.35;
 
-    // Translucent holographic body over the optical tunnel, with a clean solid face/mouth (ZERO blue bleed!)
+    // Translucent holographic body over the optical tunnel, with a crisp, solid, non-see-through head
     float highlightOpac = smoothstep(0.55, 0.95, signal) * 0.14;
     float bodyTranslucency = 0.62 + highlightOpac;
-    float faceOpacity = mix(0.88, 0.98, mouthProtect);
-    float translucency = mix(bodyTranslucency, faceOpacity, faceZone);
+    float headOpacity = mix(0.96, 1.0, max(max(faceZone, mouthProtect), daisyZone));
+    float translucency = mix(bodyTranslucency, headOpacity, headProtect);
     float alpha = baseAlpha * edgeMask * reveal * translucency;
-    alpha = clamp(alpha + laserBeam * 0.06 + arrivalLine * 0.2, 0.0, 0.98);
+    alpha = clamp(alpha + laserBeam * 0.06 + arrivalLine * 0.2, 0.0, 1.0);
     if (alpha < 0.005) discard;
 
     gl_FragColor = vec4(finalCol, alpha);
@@ -667,6 +731,19 @@ export class HologramHumanScene {
   private smoothUserScale = 1.0;
   private isDraggingAvatar = false;
   private waveRemaining = 0;
+  private facingSign = 1; // +1 = facing/pointing left (default), -1 = mirrored facing/pointing right
+
+  // 2nd-order spring-damper hair physics coupled to footsteps, head turns & body motion
+  private hairPosX = 0;
+  private hairVelX = 0;
+  private hairPosY = 0;
+  private hairVelY = 0;
+  private hairFlutter = 0;
+  private prevWorldX = 0.9;
+  private prevRigY = 0;
+  private prevRigYaw = 0;
+  private prevHeadLookX = 0;
+  private smoothSidewaysBlend = 0;
 
   private rafId: number | null = null;
   private timeoutId: number | null = null;
@@ -749,6 +826,10 @@ export class HologramHumanScene {
     this.textures = {
       welcome: configureTex(welcomeImgUrl),
       point: configureTex(pointImgUrl),
+      pointLook: configureTex(pointLookImgUrl),
+      sidewaysPoint: configureTex(sidewaysPointImgUrl),
+      lookLeft: configureTex(lookLeftImgUrl),
+      lookRight: configureTex(lookRightImgUrl),
       touch: configureTex(touchImgUrl),
       walk: configureTex(walkImgUrl),
       present: configureTex(presentImgUrl),
@@ -771,12 +852,15 @@ export class HologramHumanScene {
         uJawOpen: { value: 0 },
         uLipWidth: { value: 0.45 },
         uVocalEnergy: { value: 0 },
+        uMouthX: { value: POSE_MOUTH_X.welcome },
         uMouthY: { value: POSE_MOUTH_Y.welcome },
         uPoseSmile: { value: POSE_IS_SMILE.welcome },
         uBlink: { value: 0 },
         uLookX: { value: 0 },
         uLookY: { value: 0 },
         uHeadTilt: { value: 0 },
+        uHairMotion: { value: new THREE.Vector2(0, 0) },
+        uHairFlutter: { value: 0 },
         uTouchGlow: { value: 0 },
         uReducedMotion: { value: 0 },
         uAuraColor: { value: new THREE.Color(0.22, 0.78, 0.96) },
@@ -1197,6 +1281,14 @@ export class HologramHumanScene {
     this.isDraggingAvatar = dragging;
   }
 
+  /**
+   * Direct zero-re-render facing flip so Daisy always faces & points toward the target element
+   * without the laser pointer ever crossing behind her.
+   */
+  public setFacingRight(facingRight: boolean): void {
+    this.state.facingRight = facingRight;
+  }
+
   public triggerWelcomeWave(): void {
     this.waveRemaining = 1.65;
     this.touchGlow = 0.7;
@@ -1409,8 +1501,13 @@ export class HologramHumanScene {
       dt
     );
 
-    // Keep exact pixel-measured lip seam & photographic smile flag aligned cleanly during pose cross-fades
+    // Keep exact pixel-measured lip seam (X & Y) & photographic smile flag aligned cleanly across front & turned poses
     const blendSmooth = this.poseBlend * this.poseBlend * (3 - 2 * this.poseBlend);
+    this.holoMaterial.uniforms.uMouthX.value = THREE.MathUtils.lerp(
+      POSE_MOUTH_X[this.currentPose],
+      POSE_MOUTH_X[this.targetPose],
+      blendSmooth
+    );
     this.holoMaterial.uniforms.uMouthY.value = THREE.MathUtils.lerp(
       POSE_MOUTH_Y[this.currentPose],
       POSE_MOUTH_Y[this.targetPose],
@@ -1476,23 +1573,28 @@ export class HologramHumanScene {
       this.burstMaterial.opacity = 0;
     }
 
-    // === 3. 1:1 SCROLL-COUPLED WALKING WITH THE OPTICAL TUNNEL BACKGROUND ===
+    // === 3. EXACT 1:1 SCROLL-SYNCHRONIZED WALKING (STARTS & STOPS IN LOCKSTEP WITH SCREEN SCROLL) ===
     const currentScrollY = typeof window !== 'undefined' ? window.scrollY : 0;
     const rawScrollDelta = currentScrollY - this.prevScrollY;
     this.prevScrollY = currentScrollY;
 
-    const instantScrollSpeed = Math.min(Math.abs(rawScrollDelta) / Math.max(dt, 0.008) / 360, 2.6);
-    if (Math.abs(rawScrollDelta) > 0.5) {
+    const absScrollDelta = Math.abs(rawScrollDelta);
+    const instantScrollSpeed =
+      absScrollDelta > 0.15
+        ? Math.min(absScrollDelta / Math.max(dt, 0.008) / 420, 2.4)
+        : 0;
+    if (absScrollDelta > 0.35) {
       this.scrollWalkDir = rawScrollDelta > 0 ? 1 : -1;
     }
+    // Crisp attack on scroll start, clean fast settle the instant scrolling stops!
+    const scrollDamp = instantScrollSpeed > this.smoothScrollSpeed ? 18.0 : 14.0;
     this.smoothScrollSpeed = THREE.MathUtils.damp(
       this.smoothScrollSpeed,
       instantScrollSpeed,
-      7.5,
+      scrollDamp,
       dt
     );
 
-    // Sync lateral & depth weave organically with the scrolling optical tunnel!
     const maxDocScroll =
       typeof document !== 'undefined'
         ? Math.max(document.documentElement.scrollHeight - window.innerHeight, 1)
@@ -1500,10 +1602,10 @@ export class HologramHumanScene {
     const scrollRatio = THREE.MathUtils.clamp(currentScrollY / maxDocScroll, 0, 1);
 
     // Grounded lateral position: stays firmly planted while talking, moves intentionally when scrolling or changing sections!
-    const scrollShiftX = reduced ? 0 : Math.sin(scrollRatio * Math.PI * 3.0) * 0.04;
+    const scrollShiftX = reduced ? 0 : Math.sin(scrollRatio * Math.PI * 3.0) * 0.032;
     const tunnelDepthPulse = reduced
       ? 0
-      : Math.sin(scrollRatio * Math.PI * 6.0) * 0.1;
+      : Math.sin(scrollRatio * Math.PI * 6.0) * 0.08;
 
     const goalWorldX = this.screenXToWorldX(this.state.targetScreenX + scrollShiftX);
     const isTouchingScreen =
@@ -1514,62 +1616,71 @@ export class HologramHumanScene {
 
     const dxToGoal = goalWorldX - this.smoothWorldX;
     const dzToGoal = goalWorldZ - this.smoothWorldZ;
-    const lateralSpeed = Math.hypot(dxToGoal, dzToGoal);
+    const lateralDist = Math.hypot(dxToGoal, dzToGoal);
 
-    const dragDamp = this.isDraggingAvatar ? 15.0 : 2.4;
+    const dragDamp = this.isDraggingAvatar ? 15.0 : 3.2;
+    const prevX = this.smoothWorldX;
     this.smoothWorldX = THREE.MathUtils.damp(this.smoothWorldX, goalWorldX, dragDamp, dt);
-    this.smoothWorldZ = THREE.MathUtils.damp(this.smoothWorldZ, goalWorldZ, 2.6, dt);
+    this.smoothWorldZ = THREE.MathUtils.damp(this.smoothWorldZ, goalWorldZ, 3.0, dt);
     this.stageGroup.position.x = this.smoothWorldX;
     this.stageGroup.position.z = this.smoothWorldZ;
 
-    const isScrolling = this.smoothScrollSpeed > 0.06;
+    const frameLateralDx = this.smoothWorldX - prevX;
+    const lateralSpeed = Math.abs(frameLateralDx) / Math.max(dt, 0.008);
+
+    // Strictly driven by real screen scroll or actual lateral footsteps across the screen
+    const isActuallyScrolling = this.smoothScrollSpeed > 0.045;
+    const isActuallyCrossing = !this.isDraggingAvatar && lateralDist > 0.12 && lateralSpeed > 0.18;
     const isActivelyWalking =
       !reduced &&
       !this.isDraggingAvatar &&
       this.arrivalProgress > 0.2 &&
-      (this.state.isWalking ||
-        isScrolling ||
-        lateralSpeed > 0.14 ||
-        this.state.gesture === 'walk');
+      (isActuallyScrolling || isActuallyCrossing || this.state.gesture === 'walk');
 
     const targetWalkBlend = isActivelyWalking
       ? THREE.MathUtils.clamp(
           Math.max(
-            this.state.isWalking ? 1.0 : 0,
-            this.smoothScrollSpeed * 1.15,
-            lateralSpeed * 1.5
+            this.smoothScrollSpeed * 1.35,
+            isActuallyCrossing ? Math.min(lateralSpeed * 0.9, 1.0) : 0,
+            this.state.gesture === 'walk' && absScrollDelta > 0.15 ? 0.65 : 0
           ),
-          0.35,
+          0.18,
           1.0
         )
       : 0;
 
-    this.walkBlend = THREE.MathUtils.damp(this.walkBlend, targetWalkBlend, 6.5, dt);
+    // Fast plant when scroll halts so her legs never keep pedaling after the page stops!
+    const walkBlendDamp = targetWalkBlend > this.walkBlend ? 14.0 : 12.5;
+    this.walkBlend = THREE.MathUtils.damp(this.walkBlend, targetWalkBlend, walkBlendDamp, dt);
 
-    // Advance walking stride directly with real scroll pixels + crisp human walking cadence
-    if (this.walkBlend > 0.01) {
-      const scrollStepRadians = rawScrollDelta * 0.028;
-      const timeStepRadians =
-        dt * (4.2 + Math.min(lateralSpeed * 1.5, 2.0)) * this.scrollWalkDir;
-      this.walkPhase +=
-        Math.abs(rawScrollDelta) > 0.5
-          ? scrollStepRadians + timeStepRadians * 0.3
-          : timeStepRadians;
+    // Advance walking stride STRICTLY in lockstep with real scrolled pixels (1 full stride per ~210px)
+    // or actual horizontal travel — ZERO fake time-only stepping when stationary!
+    if (absScrollDelta > 0.15) {
+      const scrollStepRadians = THREE.MathUtils.clamp(rawScrollDelta * 0.030, -0.46, 0.46);
+      this.walkPhase += scrollStepRadians;
+    } else if (isActuallyCrossing) {
+      const crossStep = THREE.MathUtils.clamp(
+        Math.abs(frameLateralDx) * 14.5 * (frameLateralDx >= 0 ? 1 : -1),
+        -0.36,
+        0.36
+      );
+      this.walkPhase += crossStep;
+    } else if (this.walkBlend < 0.12) {
+      // Gently settle legs to flat-footed planted stance (multiple of PI) whenever stopped
+      const nearestStance = Math.round(this.walkPhase / Math.PI) * Math.PI;
+      this.walkPhase = THREE.MathUtils.damp(this.walkPhase, nearestStance, 10.0, dt);
     }
 
     this.holoMaterial.uniforms.uWalkBlend.value = this.walkBlend;
     this.holoMaterial.uniforms.uWalkPhase.value = this.walkPhase;
     this.holoMaterial.uniforms.uWalkDir.value = this.scrollWalkDir;
 
-    // Switch cleanly into her walking stance while striding with the scrolling screen or crossing the viewport
-    const desiredPose = resolvePoseKey(
-      this.state.isListening ? 'listen' : this.state.gesture,
-      !this.isDraggingAvatar &&
-        (this.state.isWalking || this.smoothScrollSpeed > 0.24 || lateralSpeed > 0.28)
-    );
-    this.transitionPose(desiredPose);
+    // Sync horizontal facing direction so Daisy always faces/points forward toward the target element
+    this.facingSign = this.state.facingRight ? -1 : 1;
+    this.holoPlane.scale.x = this.facingSign;
+    this.stageGroup.updateMatrixWorld(true);
 
-    // === 4. TAP-TO-LOOK GAZE, PRESENTER POINTING BEAM & HEAD TRACKING ===
+    // === 4. MULTI-ANGLE 3D POSE SELECTION, NATURAL HEAD/BODY TURNS & PRESENTER LASER BEAM ===
     this.headAnchor.getWorldPosition(this.tmpVec3A);
     this.tmpVec3B.copy(this.tmpVec3A).project(this.camera);
     const headUvX = (this.tmpVec3B.x + 1) * 0.5;
@@ -1581,30 +1692,114 @@ export class HologramHumanScene {
     const fingerUvX = THREE.MathUtils.clamp((this.tmpVec3B.x + 1) * 0.5, 0.02, 0.98);
     const fingerUvY = THREE.MathUtils.clamp((this.tmpVec3B.y + 1) * 0.5, 0.02, 0.98);
 
+    // Hard geometric guard: laser ONLY fires when target is cleanly IN FRONT of her extended fingertip
+    const armDirX = fingerUvX - headUvX;
+    const beamDirX = this.pointTarget.screenU - fingerUvX;
+    const targetIsInFrontOfFinger =
+      (armDirX < -0.008 && beamDirX <= 0.015) ||
+      (armDirX > 0.008 && beamDirX >= -0.015);
+
+    const isWalkingPose =
+      !this.isDraggingAvatar &&
+      (this.smoothScrollSpeed > 0.14 || (isActuallyCrossing && lateralDist > 0.22));
+
+    // Resolve true multi-angle 3D pose so she turns her head or whole body naturally with ZERO neck warping!
+    let desiredPose: PoseKey = resolvePoseKey(
+      this.state.isListening ? 'listen' : this.state.gesture,
+      isWalkingPose
+    );
+
+    if (!reduced && !isWalkingPose && !this.state.isListening) {
+      if (desiredPose === 'point') {
+        if (this.state.pointLookStyle === 'sidewaysLook') {
+          // Entire body genuinely turned 45 degrees sideways pointing & looking right at what she's describing!
+          desiredPose = 'sidewaysPoint';
+        } else {
+          // Turns head naturally right toward the laser target, glancing briefly back at visitor every ~7s
+          const briefCheckVisitor = Math.sin(t * 0.85) > 0.82;
+          desiredPose = briefCheckVisitor ? 'point' : 'pointLook';
+        }
+      } else if (
+        this.tapLookRemaining > 0 &&
+        (desiredPose === 'welcome' || desiredPose === 'present' || desiredPose === 'listen')
+      ) {
+        // Visitor tapped somewhere on screen -> turn head naturally to look there WITHOUT walking!
+        const tapDeltaX = this.tapLookUvX - headUvX;
+        if (Math.abs(tapDeltaX) > 0.08) {
+          const wantWorldLeft = tapDeltaX < 0;
+          const wantLocalLeft = this.facingSign > 0 ? wantWorldLeft : !wantWorldLeft;
+          desiredPose = wantLocalLeft ? 'lookLeft' : 'lookRight';
+        }
+      } else if (
+        this.waveRemaining <= 0 &&
+        (desiredPose === 'welcome' || desiredPose === 'present' || desiredPose === 'listen')
+      ) {
+        const pointerUvX = (this.state.pointerNdcX + 1) * 0.5;
+        const hasActivePointer =
+          Math.abs(this.state.pointerNdcX) > 0.015 ||
+          Math.abs(this.state.pointerNdcY) > 0.015;
+        const pointerDeltaX = pointerUvX - headUvX;
+        const alreadyLookingSide =
+          this.targetPose === 'lookLeft' || this.targetPose === 'lookRight';
+        const gazeThreshold = alreadyLookingSide ? 0.14 : 0.24;
+
+        if (hasActivePointer && Math.abs(pointerDeltaX) > gazeThreshold && !this.state.isSpeaking) {
+          // Standing in place: naturally turns her head to look at the area of the screen the visitor is exploring
+          const wantWorldLeft = pointerDeltaX < 0;
+          const wantLocalLeft = this.facingSign > 0 ? wantWorldLeft : !wantWorldLeft;
+          desiredPose = wantLocalLeft ? 'lookLeft' : 'lookRight';
+        } else if (this.state.isIdle && !this.state.isSpeaking) {
+          // Lifelike standing observation: naturally looks over at the page content, then back at the visitor, without moving her feet
+          const idleCycle = Math.sin(t * 0.34);
+          if (idleCycle > 0.45) {
+            const pageCenterIsLeft = headUvX > 0.5;
+            const wantLocalLeft = this.facingSign > 0 ? pageCenterIsLeft : !pageCenterIsLeft;
+            desiredPose = wantLocalLeft ? 'lookLeft' : 'lookRight';
+          }
+        } else if (this.state.isSpeaking && desiredPose === 'present') {
+          // While presenting a section without the laser, periodically glance toward the page content and back
+          const glanceAtPage = Math.sin(t * 0.52) > 0.58;
+          if (glanceAtPage) {
+            const pageCenterIsLeft = headUvX > 0.5;
+            const wantLocalLeft = this.facingSign > 0 ? pageCenterIsLeft : !pageCenterIsLeft;
+            desiredPose = wantLocalLeft ? 'lookLeft' : 'lookRight';
+          }
+        }
+      }
+    }
+
+    this.transitionPose(desiredPose);
+
+    const isPointingPose =
+      this.targetPose === 'point' ||
+      this.targetPose === 'pointLook' ||
+      this.targetPose === 'sidewaysPoint';
+
     const isActivelyPointing =
       !reduced &&
       this.arrivalProgress > 0.8 &&
       this.pointTarget.active &&
-      this.targetPose === 'point' &&
-      this.poseBlend > 0.5 &&
-      this.walkBlend < 0.32;
+      targetIsInFrontOfFinger &&
+      isPointingPose &&
+      this.poseBlend > 0.35 &&
+      this.walkBlend < 0.26;
 
     this.smoothTargetU = THREE.MathUtils.damp(
       this.smoothTargetU,
-      THREE.MathUtils.clamp(this.pointTarget.screenU, 0.06, 0.92),
-      9.0,
+      THREE.MathUtils.clamp(this.pointTarget.screenU, 0.04, 0.96),
+      10.0,
       dt
     );
     this.smoothTargetV = THREE.MathUtils.damp(
       this.smoothTargetV,
-      THREE.MathUtils.clamp(this.pointTarget.screenV, 0.1, 0.9),
-      9.0,
+      THREE.MathUtils.clamp(this.pointTarget.screenV, 0.08, 0.92),
+      10.0,
       dt
     );
     this.pointerAlpha = THREE.MathUtils.damp(
       this.pointerAlpha,
       isActivelyPointing ? 1.0 : 0.0,
-      isActivelyPointing ? 6.5 : 10.0,
+      isActivelyPointing ? 7.5 : 13.0,
       dt
     );
 
@@ -1618,93 +1813,92 @@ export class HologramHumanScene {
     this.pointerBeamMaterial.uniforms.uVocalEnergy.value =
       this.holoMaterial.uniforms.uVocalEnergy.value;
 
+    const wantSideways =
+      isActivelyPointing && this.state.pointLookStyle === 'sidewaysLook';
+    this.smoothSidewaysBlend = THREE.MathUtils.damp(
+      this.smoothSidewaysBlend,
+      wantSideways ? 1.0 : 0.0,
+      4.5,
+      dt
+    );
+
+    // Subtle iris/vertical gaze tracking (never shears the neck!)
     let desiredLookX = 0;
     let desiredLookY = 0;
 
     if (this.tapLookRemaining > 0) {
       this.tapLookRemaining = Math.max(0, this.tapLookRemaining - dt);
-      desiredLookX = THREE.MathUtils.clamp((this.tapLookUvX - headUvX) * 2.5, -1.0, 1.0);
-      desiredLookY = THREE.MathUtils.clamp((this.tapLookUvY - headUvY) * 2.2, -0.85, 0.85);
+      desiredLookX = THREE.MathUtils.clamp((this.tapLookUvX - headUvX) * 1.4, -0.65, 0.65);
+      desiredLookY = THREE.MathUtils.clamp((this.tapLookUvY - headUvY) * 1.3, -0.5, 0.5);
     } else if (!reduced) {
       const pointerUvX = (this.state.pointerNdcX + 1) * 0.5;
       const pointerUvY = (-this.state.pointerNdcY + 1) * 0.5;
       if (isActivelyPointing) {
-        // Real presenter gaze: glances cleanly at the exact DOM element she's pointing at,
-        // and periodically checks back with the visitor while speaking!
-        const checkVisitor = Math.sin(t * 0.65) > 0.55;
-        const targetLookX = THREE.MathUtils.clamp((this.smoothTargetU - headUvX) * 1.45, -0.78, 0.25);
-        const targetLookY = THREE.MathUtils.clamp((this.smoothTargetV - headUvY) * 1.35, -0.55, 0.45);
-        desiredLookX = checkVisitor ? -0.1 : targetLookX;
-        desiredLookY = checkVisitor ? 0.0 : targetLookY;
-      } else if (this.state.gesture === 'pointLeft') {
-        desiredLookX = -0.38;
-        desiredLookY = -0.02;
+        desiredLookX = -0.35 * this.facingSign;
+        desiredLookY = THREE.MathUtils.clamp((this.smoothTargetV - headUvY) * 1.2, -0.45, 0.4);
       } else if (this.waveRemaining > 0) {
         desiredLookX = 0.0;
-        desiredLookY = 0.08;
-      } else if (this.state.isIdle && !this.state.isSpeaking) {
-        // Subtle lifelike idle personality: periodically glances curiously at page content then back to visitor
-        const idleGlance = Math.sin(t * 0.36) > 0.55 ? -0.36 : 0;
-        desiredLookX = THREE.MathUtils.clamp(
-          (pointerUvX - headUvX) * 0.36 + idleGlance,
-          -0.5,
-          0.42
-        );
-        desiredLookY = THREE.MathUtils.clamp(
-          (pointerUvY - headUvY) * 0.28 + Math.sin(t * 0.24) * 0.08,
-          -0.28,
-          0.28
-        );
+        desiredLookY = 0.06;
       } else {
-        desiredLookX = THREE.MathUtils.clamp((pointerUvX - headUvX) * 0.52, -0.42, 0.42);
-        desiredLookY = THREE.MathUtils.clamp((pointerUvY - headUvY) * 0.36, -0.3, 0.3);
+        desiredLookX = THREE.MathUtils.clamp((pointerUvX - headUvX) * 0.45, -0.35, 0.35);
+        desiredLookY = THREE.MathUtils.clamp((pointerUvY - headUvY) * 0.3, -0.25, 0.25);
       }
     }
 
-    const lookDamp = this.tapLookRemaining > 0 ? 8.5 : 4.2;
+    const lookDamp = this.tapLookRemaining > 0 ? 7.5 : 4.5;
     this.smoothLookX = THREE.MathUtils.damp(this.smoothLookX, desiredLookX, lookDamp, dt);
     this.smoothLookY = THREE.MathUtils.damp(this.smoothLookY, desiredLookY, lookDamp, dt);
-    this.holoMaterial.uniforms.uLookX.value = this.smoothLookX;
+    this.holoMaterial.uniforms.uLookX.value = this.smoothLookX * this.facingSign;
     this.holoMaterial.uniforms.uLookY.value = this.smoothLookY;
 
-    // Grounded, rigid-body 3D human posture & locomotion (poised stillness + crisp walking gait, ZERO watery wobble!)
+    // Graceful 3D whole-body perspective turn complementing the true multi-angle 3D portraits
+    // (gentle natural angles so the hologram has genuine 3D spatial presence without distorting!)
     const walkDirectionYaw =
-      lateralSpeed > 0.1
-        ? THREE.MathUtils.clamp(dxToGoal * 0.28, -0.26, 0.26)
+      lateralDist > 0.1
+        ? THREE.MathUtils.clamp(dxToGoal * 0.26, -0.24, 0.24)
         : 0;
     const tapBodyYaw =
-      this.tapLookRemaining > 0 ? this.smoothLookX * 0.22 : this.smoothLookX * 0.08;
+      this.tapLookRemaining > 0
+        ? this.smoothLookX * 0.18
+        : this.smoothLookX * 0.06;
     const tapBodyPitch =
-      this.tapLookRemaining > 0 ? -this.smoothLookY * 0.08 : -this.smoothLookY * 0.03;
-    const baseYaw =
-      this.state.gesture === 'pointLeft'
-        ? -0.18
-        : this.state.gesture === 'listen'
-        ? -0.09
-        : -0.04;
+      this.tapLookRemaining > 0 ? -this.smoothLookY * 0.06 : -this.smoothLookY * 0.025;
+
+    const pointBodyTurn = isActivelyPointing
+      ? THREE.MathUtils.lerp(0.14, 0.26, this.smoothSidewaysBlend)
+      : this.targetPose === 'lookLeft'
+      ? 0.12
+      : this.targetPose === 'lookRight'
+      ? -0.12
+      : this.state.gesture === 'listen'
+      ? 0.06
+      : 0.03;
+    const baseYaw = -pointBodyTurn * this.facingSign;
+
     const pointPitch = isActivelyPointing
-      ? THREE.MathUtils.clamp((0.58 - this.smoothTargetV) * 0.12, -0.06, 0.06)
+      ? THREE.MathUtils.clamp((0.56 - this.smoothTargetV) * 0.10, -0.06, 0.06)
       : 0;
-    const walkBobY = this.walkBlend * Math.abs(Math.sin(this.walkPhase)) * 0.038;
-    const walkForwardLean = this.walkBlend * 0.042 * this.scrollWalkDir;
-    const speakPitchNod = reduced ? 0 : targetEnergy * Math.sin(t * 3.8) * 0.016;
+    // Double-frequency natural heel-strike bounce synced strictly to walkPhase & walkBlend
+    const walkBobY = this.walkBlend * Math.abs(Math.sin(this.walkPhase)) * 0.044;
+    const walkForwardLean = this.walkBlend * 0.044 * this.scrollWalkDir;
+    const speakPitchNod = reduced ? 0 : targetEnergy * Math.sin(t * 3.8) * 0.015;
     const idleWeightShift =
       !reduced && this.state.isIdle && !this.state.isSpeaking
-        ? Math.sin(t * 0.26) * 0.038
-        : Math.sin(t * 0.34) * 0.022;
-    const waveTurn = wavePulse * 0.11;
-    const walkShoulderRoll = this.walkBlend * Math.sin(this.walkPhase) * 0.022;
+        ? Math.sin(t * 0.28) * 0.042
+        : Math.sin(t * 0.34) * 0.02;
+    const waveTurn = wavePulse * 0.10;
+    const walkShoulderRoll = this.walkBlend * Math.sin(this.walkPhase) * 0.024;
 
     this.holoRigGroup.position.y = THREE.MathUtils.damp(
       this.holoRigGroup.position.y,
       walkBobY,
-      10.0,
+      14.0,
       dt
     );
     this.holoRigGroup.rotation.y = THREE.MathUtils.damp(
       this.holoRigGroup.rotation.y,
       baseYaw + walkDirectionYaw + tapBodyYaw + (reduced ? 0 : idleWeightShift) + waveTurn,
-      5.5,
+      4.5,
       dt
     );
     this.holoRigGroup.rotation.x = THREE.MathUtils.damp(
@@ -1714,16 +1908,68 @@ export class HologramHumanScene {
         tapBodyPitch +
         speakPitchNod +
         pointPitch -
-        wavePulse * 0.03,
+        wavePulse * 0.028,
       6.0,
       dt
     );
     this.holoRigGroup.rotation.z = THREE.MathUtils.damp(
       this.holoRigGroup.rotation.z,
-      walkShoulderRoll + (this.state.isListening ? Math.sin(t * 1.4) * 0.012 : 0),
+      walkShoulderRoll + (this.state.isListening ? Math.sin(t * 1.4) * 0.01 : 0),
       6.5,
       dt
     );
+
+    // === 5. NATURAL SPRING-DAMPED HAIR BOUNCE & SWAY MATCHED TO EVERY MOVEMENT ===
+    if (!reduced) {
+      const safeDt = Math.max(dt, 0.004);
+      const rigVelX = (this.smoothWorldX - this.prevWorldX) / safeDt;
+      const rigVelY = (this.holoRigGroup.position.y - this.prevRigY) / safeDt;
+      const rigYawVel = (this.holoRigGroup.rotation.y - this.prevRigYaw) / safeDt;
+      const headLookVelX = (this.smoothLookX - this.prevHeadLookX) / safeDt;
+
+      this.prevWorldX = this.smoothWorldX;
+      this.prevRigY = this.holoRigGroup.position.y;
+      this.prevRigYaw = this.holoRigGroup.rotation.y;
+      this.prevHeadLookX = this.smoothLookX;
+
+      // Inertial impulses: hair trails opposite to body/head lateral motion & bounces opposite to vertical footsteps!
+      const impulseX =
+        (-rigVelX * 0.55 - rigYawVel * 0.85 - headLookVelX * 0.42) * this.facingSign +
+        this.walkBlend * Math.sin(this.walkPhase) * 0.35;
+      // Footstep bounce + subtle speech nod + gentle scroll breeze
+      const impulseY =
+        -rigVelY * 3.8 -
+        this.walkBlend * Math.cos(this.walkPhase * 2.0) * 0.85 -
+        targetEnergy * Math.sin(t * 3.8) * 0.22;
+
+      const stiffnessX = 52.0;
+      const dampingX = 6.8;
+      const stiffnessY = 64.0;
+      const dampingY = 7.4;
+
+      this.hairVelX += (impulseX * 14.0 - stiffnessX * this.hairPosX - dampingX * this.hairVelX) * safeDt;
+      this.hairPosX = THREE.MathUtils.clamp(this.hairPosX + this.hairVelX * safeDt, -1.15, 1.15);
+
+      this.hairVelY += (impulseY * 14.0 - stiffnessY * this.hairPosY - dampingY * this.hairVelY) * safeDt;
+      this.hairPosY = THREE.MathUtils.clamp(this.hairPosY + this.hairVelY * safeDt, -1.15, 1.15);
+
+      const targetFlutter = THREE.MathUtils.clamp(
+        this.walkBlend * 0.85 +
+          Math.abs(rigVelX) * 0.35 +
+          Math.abs(rigYawVel) * 0.5 +
+          Math.abs(headLookVelX) * 0.35 +
+          targetEnergy * 0.25,
+        0,
+        1.25
+      );
+      this.hairFlutter = THREE.MathUtils.damp(this.hairFlutter, targetFlutter, 6.5, dt);
+
+      this.holoMaterial.uniforms.uHairMotion.value.set(this.hairPosX, this.hairPosY);
+      this.holoMaterial.uniforms.uHairFlutter.value = this.hairFlutter;
+    } else {
+      this.holoMaterial.uniforms.uHairMotion.value.set(0, 0);
+      this.holoMaterial.uniforms.uHairFlutter.value = 0;
+    }
 
     if (!reduced) {
       const ringBoost = 1 + this.smoothScrollSpeed * 1.4 + (this.state.isListening ? 0.8 : 0);

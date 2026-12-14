@@ -12,12 +12,14 @@ import {
   PointTarget,
   VocalFeatures,
 } from '../hologram/HologramHuman3D';
-import welcomeImgUrl from '../assets/images/hologram_welcome_1797238716073.jpg';
-import pointImgUrl from '../assets/images/hologram_point_1797238781729.jpg';
-import touchImgUrl from '../assets/images/hologram_touch_1797238749291.jpg';
-import walkImgUrl from '../assets/images/hologram_walk_1797238748851.jpg';
-import presentImgUrl from '../assets/images/hologram_present_1797242565091.jpg';
-import listenImgUrl from '../assets/images/hologram_listen_1797242565343.jpg';
+import welcomeImgUrl from '../assets/images/daisy_avatar_welcome_1797262046733.jpg';
+import pointImgUrl from '../assets/images/daisy_avatar_point_1797262071271.jpg';
+import pointLookImgUrl from '../assets/images/daisy_point_look_1797269435692.jpg';
+import sidewaysPointImgUrl from '../assets/images/daisy_sideways_point_1797269434692.jpg';
+import touchImgUrl from '../assets/images/daisy_avatar_touch_1797262072733.jpg';
+import walkImgUrl from '../assets/images/daisy_avatar_walk_1797262075476.jpg';
+import presentImgUrl from '../assets/images/daisy_avatar_present_1797262075768.jpg';
+import listenImgUrl from '../assets/images/daisy_avatar_listen_1797262075387.jpg';
 
 export interface HologramCanvasHandle {
   triggerTouchRipple: (overrideUv?: { u: number; v: number }) => void;
@@ -27,6 +29,7 @@ export interface HologramCanvasHandle {
   setAvatarScale: (scale: number) => void;
   setAvatarScreenX: (screenX: number) => void;
   setDragging: (dragging: boolean) => void;
+  setFacingRight: (facingRight: boolean) => void;
   triggerWelcomeWave: () => void;
   getAvatarCenterUv: () => { u: number; v: number };
   hitTestAvatar: (screenU: number, screenV: number) => boolean;
@@ -47,7 +50,11 @@ function selectFallbackPoseUrl(state: HologramSceneState): string {
   if (state.gesture === 'touchScreen' || state.gesture === 'touchPanel') {
     return touchImgUrl;
   }
-  if (state.gesture === 'pointLeft') return pointImgUrl;
+  if (state.gesture === 'pointLeft') {
+    if (state.pointLookStyle === 'sidewaysLook') return sidewaysPointImgUrl;
+    if (state.pointLookStyle === 'headTurn') return pointLookImgUrl;
+    return pointImgUrl;
+  }
   return welcomeImgUrl;
 }
 
@@ -93,6 +100,9 @@ export const HologramCanvas = forwardRef<HologramCanvasHandle, HologramCanvasPro
         },
         setDragging: (dragging) => {
           sceneRef.current?.setDragging(dragging);
+        },
+        setFacingRight: (facingRight) => {
+          sceneRef.current?.setFacingRight(facingRight);
         },
         triggerWelcomeWave: () => {
           sceneRef.current?.triggerWelcomeWave();
@@ -180,7 +190,7 @@ export const HologramCanvas = forwardRef<HologramCanvasHandle, HologramCanvasPro
             style={{
               left: `${horizontalPercent}%`,
               opacity: isHidden ? 0 : 0.75,
-              transform: `translateX(-50%) scale(${userScale}) ${
+              transform: `translateX(-50%) scaleX(${state.facingRight ? -1 : 1}) scale(${userScale}) ${
                 state.isWalking
                   ? 'translateY(-8px) scale(1.02)'
                   : state.gesture === 'touchScreen'

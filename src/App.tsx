@@ -159,20 +159,31 @@ export default function App() {
                   solution it demands, and the purpose-built software that can follow.
                 </p>
 
-                <div className="mt-9 flex flex-wrap items-center gap-4">
+                <div className="mt-9 flex flex-wrap items-center gap-3.5">
                   <a
-                    href="#marketplace"
+                    href="https://uarefake.space/workspace?tab=intake&source=uarefake.com&entry=problem"
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-blue-600 px-6 py-3 text-sm font-semibold text-white whitespace-nowrap shrink-0 transition-colors duration-150 hover:bg-blue-500"
                   >
-                    <span>Explore the Marketplace</span>
+                    <span>Enter a Problem</span>
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </a>
 
                   <a
-                    href="#about"
+                    href="https://uarefake.space/workspace?tab=intake&source=uarefake.com&entry=guest"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-cyan-400/45 bg-cyan-950/45 px-5 py-3 text-sm font-semibold text-cyan-100 whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-cyan-300 hover:bg-cyan-900/55"
+                  >
+                    Enter as Guest
+                  </a>
+
+                  <a
+                    href="#marketplace"
                     className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-white/20 bg-[#0A0E16]/85 px-5 py-3 text-sm font-semibold text-white whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-cyan-400/50 hover:bg-[#0F1521]"
                   >
-                    Discover SOLVEX
+                    Explore the Marketplace
                   </a>
 
                   <a
