@@ -39,7 +39,10 @@ export function ArchitectureSection() {
         {/* Interactive 7-Step Engine Architecture Sequence */}
         <div className="mt-14 grid gap-8 lg:grid-cols-12 lg:items-start">
           {/* Left Column: Complete 7-Step Selectable Sequence */}
-          <ol className="space-y-2.5 lg:col-span-7">
+          <ol
+            data-daisy-target="technology-steps"
+            className="space-y-2.5 rounded-xl p-1 lg:col-span-7"
+          >
             {ENGINE_STEPS.map((step, index) => {
               const isSelected = index === selectedStepIndex;
               return (
@@ -170,6 +173,7 @@ export function ArchitectureSection() {
         {/* Documented Architecture Specifications */}
         <div
           id="specifications"
+          data-daisy-target="technology-specs"
           className="mt-20 rounded-xl border border-white/12 bg-[#090D14]/95 p-6 sm:p-10"
         >
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">

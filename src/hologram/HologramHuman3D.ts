@@ -1,0 +1,1650 @@
+import * as THREE from 'three';
+import type { HologramGesture } from './daisyAdapter';
+import welcomeImgUrl from '../assets/images/hologram_welcome_1797238716073.jpg';
+import pointImgUrl from '../assets/images/hologram_point_1797238781729.jpg';
+import touchImgUrl from '../assets/images/hologram_touch_1797238749291.jpg';
+import walkImgUrl from '../assets/images/hologram_walk_1797238748851.jpg';
+
+export type ExtendedHologramGesture = HologramGesture | 'touchScreen';
+
+type PoseKey = 'welcome' | 'point' | 'touch' | 'walk';
+
+// Pixel-verified lip seam Y coordinate in WebGL UV space for each 896x1200 portrait
+const POSE_MOUTH_Y: Record<PoseKey, number> = {
+  welcome: 0.8442,
+  touch: 0.8442,
+  point: 0.841,
+  walk: 0.841,
+};
+
+// 1 = source portrait already shows natural photographic upper teeth (welcome/touch)
+// 0 = source portrait has naturally closed lips (point/walk)
+const POSE_IS_SMILE: Record<PoseKey, number> = {
+  welcome: 1.0,
+  touch: 1.0,
+  point: 0.0,
+  walk: 0.0,
+};
+
+export interface VocalFeatures {
+  jawOpen: number;     // 0..1 low-mid vowel energy driving jaw & lower lip drop
+  lipWidth: number;    // 0..1 mid-high consonant energy shaping mouth corners
+  vocalEnergy: number; // 0..1 overall speech envelope driving head nods & circuitry
+}
+
+export interface PointTarget {
+  screenU: number; // 0..1 viewport X of the DOM element Daisy is explaining
+  screenV: number; // 0..1 viewport Y (0=bottom, 1=top) of the DOM element
+  active: boolean; // true while Daisy is pointing at this live page element
+}
+
+export interface HologramSceneState {
+  gesture: ExtendedHologramGesture;
+  isSpeaking: boolean;
+  isWalking: boolean;
+  targetScreenX: number; // 0.2..0.82 normalized viewport X target
+  targetDepthZ: number;  // 0..0.55 closeness to screen
+  reducedMotion: boolean;
+  pointerNdcX: number;
+  pointerNdcY: number;
+}
+
+export interface HologramSceneCallbacks {
+  onContextLost?: () => void;
+  onContextRestored?: () => void;
+  onScreenTouch?: () => void;
+}
+
+export function isWebGLAvailable(): boolean {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return false;
+  }
+  try {
+    const canvas = document.createElement('canvas');
+    const gl =
+      canvas.getContext('webgl2', { alpha: true }) ||
+      canvas.getContext('webgl', { alpha: true });
+    if (!gl) return false;
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function detectSoftwareGL(
+  gl: WebGLRenderingContext | WebGL2RenderingContext
+): boolean {
+  try {
+    const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+    const rendererName = debugInfo
+      ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || '')
+      : String(gl.getParameter(gl.RENDERER) || '');
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(rendererName);
+  } catch {
+    return false;
+  }
+}
+
+function resolvePoseKey(
+  gesture: ExtendedHologramGesture,
+  isWalking: boolean
+): PoseKey {
+  if (isWalking || gesture === 'walk') return 'walk';
+  if (gesture === 'touchScreen' || gesture === 'touchPanel') return 'touch';
+  if (gesture === 'pointLeft') return 'point';
+  return 'welcome';
+}
+
+/**
+ * Grounded Rigid-Frame Human Hologram Vertex Shader:
+ * - Zero watery/rubbery mesh warping: torso, ribcage, arms, and skull stay anatomically solid!
+ * - Subtle, natural ribcage breathing (barely perceptible, never liquefied)
+ * - Clean rigid-skull head turn toward screen taps + crisp speaking head nods
+ * - Subtle grounded jaw hinge micro-drop synced strictly to real spoken words
+ * - Clean, non-overlapping lower-leg stepping strictly below the thighs when scrolling/walking
+ */
+const HOLO_KINEMATIC_VERT = /* glsl */ `
+  uniform float uTime;
+  uniform float uBreath;
+  uniform float uWalkBlend;
+  uniform float uWalkPhase;
+  uniform float uWalkDir;
+  uniform float uJawOpen;
+  uniform float uVocalEnergy;
+  uniform float uLookX;
+  uniform float uLookY;
+  uniform float uHeadTilt;
+  uniform float uReducedMotion;
+
+  varying vec2 vUv;
+
+  vec2 rotate2D(vec2 p, vec2 pivot, float angle) {
+    float c = cos(angle);
+    float s = sin(angle);
+    vec2 d = p - pivot;
+    return pivot + vec2(d.x * c - d.y * s, d.x * s + d.y * c);
+  }
+
+  void main() {
+    vUv = uv;
+    vec3 pos = position;
+
+    // Subtle 3D sculptural curvature so the hologram has natural physical depth
+    float cx = (uv.x - 0.5) * 2.0;
+    pos.z += (1.0 - cx * cx) * 0.12;
+
+    if (uReducedMotion < 0.5) {
+      // Plane dimensions: PlaneGeometry(1.56, 2.08) -> x in [-0.78, 0.78], y in [-1.04, 1.04]
+      vec2 neckPivot = vec2(0.006, (0.812 - 0.5) * 2.08);
+      vec2 leftKneePivot = vec2((0.468 - 0.5) * 1.56, (0.39 - 0.5) * 2.08);
+      vec2 rightKneePivot = vec2((0.532 - 0.5) * 1.56, (0.39 - 0.5) * 2.08);
+
+      // 1. Subtle, natural human breathing (chest expands gently; shoulders lift minimally)
+      float chestW = exp(-pow((uv.y - 0.675) / 0.085, 2.0)) * exp(-pow((uv.x - 0.504) / 0.14, 2.0));
+      pos.z += chestW * (uBreath * 0.016);
+      pos.y += smoothstep(0.60, 0.80, uv.y) * uBreath * 0.006;
+
+      // 2. Rigid-Skull Head & Neck Articulation (solid head unit — no rubbery stretching!)
+      float headRigidW = smoothstep(0.798, 0.832, uv.y);
+      float headRoll = uHeadTilt * 0.032 - uLookX * 0.028;
+      pos.xy = mix(pos.xy, rotate2D(pos.xy, neckPivot, headRoll), headRigidW);
+
+      vec2 headRel = vec2(uv.x - 0.504, uv.y - 0.875);
+      // Clean rigid head yaw/pitch depth rotation toward where the user taps or looks
+      pos.x += headRigidW * (uLookX * 0.022);
+      pos.y += headRigidW * (uLookY * 0.014);
+      pos.z += headRigidW * (-headRel.x * uLookX * 0.24 + headRel.y * uLookY * 0.16);
+
+      // Clean subtle jaw-hinge vertical micro-drop strictly synced to spoken vowels
+      float chinW = exp(-pow((uv.x - 0.504) / 0.028, 2.0))
+        * smoothstep(0.844, 0.832, uv.y)
+        * smoothstep(0.808, 0.824, uv.y);
+      pos.y -= chinW * uJawOpen * 0.011;
+
+      // 3. Whisper-subtle motion ONLY on the distant outer floating hair tips (never touches face/shoulders!)
+      float hairTipsW = smoothstep(0.64, 0.82, uv.x) * smoothstep(0.68, 0.88, uv.y);
+      pos.x += hairTipsW * sin(uTime * 1.15 + uv.y * 5.0) * 0.008;
+      pos.y += hairTipsW * cos(uTime * 0.95 + uv.x * 4.5) * 0.005;
+
+      // 4. Crisp, Non-Smearing Lower-Leg Walking Stride (strictly where the two legs are separated!)
+      if (uWalkBlend > 0.01) {
+        float lowerLegZone = 1.0 - smoothstep(0.32, 0.42, uv.y);
+        float ankleDown = 1.0 - smoothstep(0.14, 0.26, uv.y);
+        // Tight non-overlapping L/R masks across the center gap between legs (x = 0.50)
+        float leftLegW = lowerLegZone * smoothstep(0.502, 0.484, uv.x);
+        float rightLegW = lowerLegZone * smoothstep(0.498, 0.516, uv.x);
+
+        float strideL = sin(uWalkPhase);
+        float strideR = -strideL;
+        // Crisp foot lift during swing phase, flat planted during stance phase
+        float swingLiftL = pow(max(0.0, cos(uWalkPhase)), 1.4);
+        float swingLiftR = pow(max(0.0, -cos(uWalkPhase)), 1.4);
+
+        pos.xy = mix(pos.xy, rotate2D(pos.xy, leftKneePivot, strideL * 0.034 * uWalkBlend * uWalkDir), leftLegW);
+        pos.xy = mix(pos.xy, rotate2D(pos.xy, rightKneePivot, strideR * 0.034 * uWalkBlend * uWalkDir), rightLegW);
+
+        pos.y += leftLegW * (0.018 + ankleDown * 0.022) * swingLiftL * uWalkBlend;
+        pos.y += rightLegW * (0.018 + ankleDown * 0.022) * swingLiftR * uWalkBlend;
+
+        pos.z += leftLegW * strideL * 0.085 * uWalkBlend * uWalkDir;
+        pos.z += rightLegW * strideR * 0.085 * uWalkBlend * uWalkDir;
+      }
+    }
+
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+  }
+`;
+
+/**
+ * Photorealistic Translucent Hologram Fragment Shader with Legitimate Human Lip Sync:
+ * - Pixel-measured exact lip seam per pose (uMouthY interpolates cleanly across pose transitions!)
+ * - Renders an OPAQUE, anatomically accurate human mouth interior (natural shaded warm-dark oral
+ *   cavity, subtle upper teeth edge, soft tongue shadow, and smooth jaw-hinged lip parting) —
+ *   NEVER drops alpha or shows blue/background through the mouth!
+ * - Natural eye blinking + iris gaze tracking toward wherever the visitor taps
+ * - Translucent holographic body so the optical tunnel glows cleanly through her torso/limbs,
+ *   while keeping her face & mouth crisp and solid
+ */
+const HOLO_KINEMATIC_FRAG = /* glsl */ `
+  uniform sampler2D uTexA;
+  uniform sampler2D uTexB;
+  uniform float uBlend;
+  uniform float uTime;
+  uniform float uArrival;
+  uniform float uJawOpen;
+  uniform float uLipWidth;
+  uniform float uVocalEnergy;
+  uniform float uMouthY;
+  uniform float uPoseSmile;
+  uniform float uBlink;
+  uniform float uLookX;
+  uniform float uLookY;
+  uniform float uTouchGlow;
+  uniform float uReducedMotion;
+
+  varying vec2 vUv;
+
+  void main() {
+    float animT = uReducedMotion > 0.5 ? 0.0 : uTime;
+    vec2 sampleUv = vUv;
+
+    // Pixel-measured exact eye centers on all 4 896x1200 Daisy portraits
+    float leftEyeD = length((vUv - vec2(0.466, 0.881)) * vec2(1.0, 2.0));
+    float rightEyeD = length((vUv - vec2(0.534, 0.880)) * vec2(1.0, 2.0));
+    float eyeZone = smoothstep(0.022, 0.006, min(leftEyeD, rightEyeD));
+
+    // Pixel-measured exact lip seam center (~0.504, uMouthY where uMouthY is 0.8442 or 0.8410)
+    vec2 mouthCenter = vec2(0.504, uMouthY);
+    vec2 mDelta = vUv - mouthCenter;
+
+    // Smooth horizontal width of mouth opening (anchored cleanly at mouth corners ~+/-0.022)
+    float halfMouthW = mix(0.0155, 0.0215, clamp(uLipWidth, 0.0, 1.0));
+    float cornerTaper = exp(-pow(mDelta.x / (halfMouthW * 1.18), 2.0));
+    // Realistic lip opening height: 0 when silent/closed, up to ~0.0085 UV (~10px on 1200px face) on wide vowels
+    float openAmp = clamp(uJawOpen, 0.0, 1.0) * 0.0084;
+
+    // Natural curved upper & lower inner-lip boundaries (parabolic human mouth arch)
+    // On open-smile poses (welcome/touch), keep the upper inner boundary right under her REAL photographic teeth!
+    float xNorm = clamp(mDelta.x / max(halfMouthW, 0.005), -1.25, 1.25);
+    float arch = max(0.0, 1.0 - xNorm * xNorm);
+    float smileUpperOffset = mix(0.0006, -0.0014, uPoseSmile);
+    float upperInnerY = arch * (openAmp * mix(0.24, 0.08, uPoseSmile) + smileUpperOffset);
+    float lowerInnerY = -arch * (openAmp * 0.96 + 0.0006);
+
+    // Inside-mouth mask: strictly between upper and lower parted lips when speaking
+    float inMouthX = smoothstep(1.02, 0.72, abs(xNorm));
+    float belowUpperLip = smoothstep(upperInnerY + 0.0013, upperInnerY - 0.0010, mDelta.y);
+    float aboveLowerLip = smoothstep(lowerInnerY - 0.0013, lowerInnerY + 0.0010, mDelta.y);
+    float openGate = smoothstep(0.05, 0.20, uJawOpen);
+    float mouthCavity = inMouthX * belowUpperLip * aboveLowerLip * openGate;
+
+    if (uReducedMotion < 0.5) {
+      // Natural iris gaze shift toward tapped point
+      sampleUv -= vec2(uLookX * 0.0046, uLookY * 0.0030) * eyeZone;
+
+      // Legitimate anatomical lip-parting displacement:
+      // 1) Lower lip + chin drop together cleanly below the lip seam (like a real human mandible)
+      float belowSeam = smoothstep(0.0018, -0.0022, mDelta.y);
+      float chinFalloff = smoothstep(-0.028, -0.0045, mDelta.y);
+      float jawDropMask = cornerTaper * belowSeam * chinFalloff;
+      sampleUv.y += jawDropMask * openAmp * 0.96;
+
+      // 2) Upper lip lifts subtly on open vowels while nose stays 100% anchored
+      float aboveSeam = smoothstep(-0.0015, 0.0025, mDelta.y);
+      float noseAnchor = smoothstep(0.0115, 0.0035, mDelta.y);
+      float upperLiftMask = cornerTaper * aboveSeam * noseAnchor;
+      sampleUv.y -= upperLiftMask * openAmp * mix(0.26, 0.14, uPoseSmile);
+
+      // 3) Subtle corner pursing on round vowels ("oh/oo") vs widening on spread vowels ("ee/ay")
+      float cornerZone = exp(-pow(mDelta.y / 0.0095, 2.0)) * exp(-pow(mDelta.x / 0.027, 2.0));
+      float shapeDelta = (uLipWidth - 0.45) * openGate;
+      sampleUv.x -= mDelta.x * cornerZone * shapeDelta * 0.14;
+    }
+
+    float morphWave = sin(uBlend * 3.14159) * 0.0038;
+    float shift = (morphWave + uTouchGlow * 0.0026) * (uReducedMotion > 0.5 ? 0.0 : 1.0);
+
+    vec2 uvR = clamp(sampleUv + vec2(shift, 0.0), 0.0, 1.0);
+    vec2 uvB = clamp(sampleUv - vec2(shift, 0.0), 0.0, 1.0);
+
+    vec3 colA = vec3(
+      texture2D(uTexA, uvR).r,
+      texture2D(uTexA, sampleUv).g,
+      texture2D(uTexA, uvB).b
+    );
+    vec3 colB = vec3(
+      texture2D(uTexB, uvR).r,
+      texture2D(uTexB, sampleUv).g,
+      texture2D(uTexB, uvB).b
+    );
+
+    vec3 rawFaceCol = mix(colA, colB, smoothstep(0.0, 1.0, uBlend));
+
+    // CRITICAL: Compute luminance/alpha mask from UNMODIFIED portrait BEFORE mouth & blink shading!
+    // This guarantees opening her mouth or blinking NEVER creates a transparent hole showing blue behind her!
+    float edgeX = smoothstep(0.0, 0.075, vUv.x) * smoothstep(1.0, 0.925, vUv.x);
+    float edgeY = smoothstep(0.0, 0.04, vUv.y) * smoothstep(1.0, 0.95, vUv.y);
+    float edgeMask = edgeX * edgeY;
+
+    float rawMaxC = max(rawFaceCol.r, max(rawFaceCol.g, rawFaceCol.b));
+    float rawLuma = dot(rawFaceCol, vec3(0.2126, 0.7152, 0.0722));
+    float signal = max(rawMaxC, rawLuma);
+
+    float baseAlpha = smoothstep(0.045, 0.36, signal);
+    if (baseAlpha * edgeMask < 0.008) discard;
+
+    vec3 sampleCol = rawFaceCol;
+
+    // Render authentic photorealistic human mouth interior (warm deep oral cavity, natural upper teeth, soft tongue!)
+    if (mouthCavity > 0.005 && uReducedMotion < 0.5) {
+      // Normalized vertical position inside the open mouth: 0 at lower inner lip -> 1 at upper inner lip
+      float vInMouth = clamp(
+        (mDelta.y - lowerInnerY) / max(upperInnerY - lowerInnerY, 0.0015),
+        0.0,
+        1.0
+      );
+
+      // Deep realistic warm-burgundy oral cavity (matches her warm human lips/skin — ZERO blue!)
+      vec3 deepCavity = vec3(0.11, 0.04, 0.05);
+      vec3 tongueTone = vec3(0.35, 0.15, 0.17);
+      float tongueMask = smoothstep(0.58, 0.16, vInMouth) * smoothstep(0.88, 0.25, abs(xNorm)) * smoothstep(0.22, 0.65, uJawOpen);
+      vec3 innerMouthCol = mix(deepCavity, tongueTone, tongueMask * 0.52);
+
+      // Only synthesize upper teeth ridge on closed-lip poses (point/walk); open-smile poses keep her real photographic teeth!
+      float teethY = smoothstep(0.58, 0.78, vInMouth) * smoothstep(0.99, 0.87, vInMouth);
+      float teethX = smoothstep(0.84, 0.32, abs(xNorm));
+      float teethMask = teethY * teethX * smoothstep(0.12, 0.36, uJawOpen) * (1.0 - uPoseSmile * 0.85);
+      vec3 teethColor = mix(vec3(0.68, 0.66, 0.70), vec3(0.85, 0.84, 0.87), teethX);
+      innerMouthCol = mix(innerMouthCol, teethColor, teethMask * 0.76);
+
+      // Soft cast shadow along the upper inner cavity rim
+      float upperShadow = smoothstep(0.84, 0.98, vInMouth);
+      innerMouthCol *= 1.0 - upperShadow * 0.38;
+
+      sampleCol = mix(sampleCol, innerMouthCol, mouthCavity * 0.94);
+    }
+
+    // Subtle natural upper/lower lip crease shading even on tiny openings
+    float seamProximity = exp(-pow(mDelta.y / 0.0022, 2.0)) * inMouthX * openGate;
+    sampleCol *= 1.0 - seamProximity * (1.0 - mouthCavity) * 0.18;
+
+    // Natural organic eye blink (darkens eyelid softly without dropping alpha)
+    if (uBlink > 0.01 && eyeZone > 0.01) {
+      vec3 eyelidTone = vec3(0.36, 0.32, 0.38);
+      sampleCol = mix(sampleCol, eyelidTone, eyeZone * uBlink * 0.82);
+    }
+
+    float faceZone = exp(-pow((vUv.y - 0.872) / 0.082, 2.0)) * exp(-pow((vUv.x - 0.504) / 0.13, 2.0));
+    float mouthProtect = exp(-pow((vUv.y - uMouthY) / 0.025, 2.0)) * exp(-pow((vUv.x - 0.504) / 0.045, 2.0));
+    float scanStrength = mix(0.10, 0.018, faceZone);
+    float scanlines = 1.0 - scanStrength * (0.5 + 0.5 * sin(vUv.y * 340.0 - animT * 6.2));
+
+    float scanPhase = mod(animT * 0.28, 1.8) - 0.25;
+    float laserBeam = exp(-pow((vUv.y - scanPhase) * 28.0, 2.0)) * smoothstep(0.08, 0.35, signal) * (1.0 - mouthProtect * 0.85);
+
+    // Subtle holographic circuitry pulse strictly on body/neck (kept completely off her mouth!)
+    float circuitBoost = smoothstep(0.45, 0.92, signal) * uVocalEnergy * 0.28 * (1.0 - faceZone * 0.8);
+    float gazeFocus = eyeZone * (abs(uLookX) + abs(uLookY)) * 0.20;
+
+    float reveal = smoothstep(vUv.y - 0.11, vUv.y + 0.03, uArrival * 1.15);
+    float arrivalLine = (1.0 - smoothstep(0.0, 0.045, abs(uArrival * 1.15 - vUv.y)))
+      * (1.0 - step(0.99, uArrival))
+      * smoothstep(0.05, 0.25, signal);
+
+    vec3 finalCol = sampleCol * (1.08 + circuitBoost * 0.6);
+    finalCol *= scanlines;
+    finalCol += vec3(0.32, 0.84, 0.96) * (laserBeam * 0.22 + gazeFocus * 0.7 + uTouchGlow * 0.06 * signal * (1.0 - faceZone * 0.7));
+    finalCol += vec3(0.68, 0.92, 1.0) * arrivalLine * 0.65;
+
+    // Translucent holographic body over the optical tunnel, with a clean solid face/mouth (ZERO blue bleed!)
+    float highlightOpac = smoothstep(0.55, 0.95, signal) * 0.14;
+    float bodyTranslucency = 0.62 + highlightOpac;
+    float faceOpacity = mix(0.88, 0.98, mouthProtect);
+    float translucency = mix(bodyTranslucency, faceOpacity, faceZone);
+    float alpha = baseAlpha * edgeMask * reveal * translucency;
+    alpha = clamp(alpha + laserBeam * 0.07 + arrivalLine * 0.22, 0.0, 0.98);
+
+    gl_FragColor = vec4(finalCol, alpha);
+  }
+`;
+
+const SCREEN_TOUCH_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const SCREEN_TOUCH_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform float uRippleAge;
+  uniform vec2 uTouchUv;
+  uniform float uAspect;
+
+  varying vec2 vUv;
+
+  float hexLattice(vec2 p) {
+    p *= 28.0;
+    vec2 r = vec2(1.0, 1.7320508);
+    vec2 h = r * 0.5;
+    vec2 a = mod(p, r) - h;
+    vec2 b = mod(p - h, r) - h;
+    vec2 gv = dot(a, a) < dot(b, b) ? a : b;
+    float d = max(abs(gv.x), dot(abs(gv), normalize(r)));
+    return smoothstep(0.42, 0.495, d);
+  }
+
+  void main() {
+    if (uRippleAge > 1.65) discard;
+
+    vec2 delta = vUv - uTouchUv;
+    delta.x *= uAspect;
+    float dist = length(delta);
+
+    // Compact, subtle, non-blinding cyan touch ripple (small radius, low glare)
+    float fadeOut = 1.0 - smoothstep(0.14, 1.6, uRippleAge);
+    float r1 = uRippleAge * 0.18;
+    float r2 = max(0.0, (uRippleAge - 0.12) * 0.15);
+    float r3 = max(0.0, (uRippleAge - 0.24) * 0.12);
+
+    float ring1 = exp(-pow((dist - r1) * 58.0, 2.0)) * 0.52;
+    float ring2 = exp(-pow((dist - r2) * 46.0, 2.0)) * 0.36;
+    float ring3 = exp(-pow((dist - r3) * 36.0, 2.0)) * 0.22;
+
+    float coreFlare = exp(-dist * 42.0) * (1.0 - smoothstep(0.0, 0.55, uRippleAge)) * 0.42;
+    float hexMask = exp(-pow((dist - r1 * 0.72) * 14.0, 2.0)) + coreFlare * 0.35;
+    float hex = hexLattice(vec2(vUv.x * uAspect, vUv.y)) * hexMask * 0.34;
+
+    float angle = atan(delta.y, delta.x);
+    float reticle = exp(-pow((dist - 0.036) * 120.0, 2.0))
+      * step(0.45, abs(sin(angle * 6.0)))
+      * (1.0 - smoothstep(0.0, 0.85, uRippleAge)) * 0.42;
+
+    float energy = (ring1 + ring2 + ring3 + coreFlare + hex + reticle) * fadeOut;
+    if (energy < 0.008) discard;
+
+    vec3 indigo = vec3(0.20, 0.40, 0.86);
+    vec3 cyan = vec3(0.14, 0.76, 0.92);
+    vec3 softCore = vec3(0.68, 0.92, 0.98);
+
+    vec3 color = mix(indigo, cyan, clamp(ring1 + hex, 0.0, 1.0));
+    color += softCore * clamp(coreFlare * 0.45 + ring1 * 0.22, 0.0, 0.55);
+
+    gl_FragColor = vec4(color, clamp(energy, 0.0, 0.44));
+  }
+`;
+
+const BEAM_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const BEAM_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform float uReducedMotion;
+  varying vec2 vUv;
+
+  void main() {
+    float t = uReducedMotion > 0.5 ? 0.0 : uTime;
+    float vFade = pow(1.0 - vUv.y, 2.15);
+    float rays = 0.72 + 0.28 * sin(vUv.x * 50.0 + t * 2.0) * cos(vUv.x * 22.0 - t * 1.1);
+    vec3 col = mix(vec3(0.06, 0.52, 0.98), vec3(0.56, 0.96, 1.0), 1.0 - vUv.y);
+    gl_FragColor = vec4(col, vFade * rays * 0.13);
+  }
+`;
+
+const POINTER_BEAM_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform float uAspect;
+  uniform vec2 uFingerUv;
+  uniform vec2 uTargetUv;
+  uniform float uPointerAlpha;
+  uniform float uVocalEnergy;
+
+  varying vec2 vUv;
+
+  void main() {
+    if (uPointerAlpha < 0.008) discard;
+
+    vec2 p = vec2(vUv.x * uAspect, vUv.y);
+    vec2 a = vec2(uFingerUv.x * uAspect, uFingerUv.y);
+    vec2 b = vec2(uTargetUv.x * uAspect, uTargetUv.y);
+
+    vec2 ab = b - a;
+    float abLenSq = max(dot(ab, ab), 0.0001);
+    float h = clamp(dot(p - a, ab) / abLenSq, 0.0, 1.0);
+    float dSeg = length((p - a) - ab * h);
+
+    // Sleek, subtle tapered cyan light filament (small, refined, zero bright glare!)
+    float taper = mix(1.0, 0.72, h);
+    float coreLine = exp(-pow(dSeg / (0.0014 * taper), 2.0)) * 0.56;
+    float haloLine = exp(-pow(dSeg / (0.0072 * taper), 2.0)) * 0.22;
+
+    // Subtle travelling light bead moving from fingertip -> explained section
+    float pulsePos = fract(uTime * 0.58);
+    float packet = exp(-pow((h - pulsePos) * 12.0, 2.0)) * exp(-pow(dSeg / 0.0045, 2.0)) * 0.42;
+
+    // Small, soft spark at Daisy's pointing index fingertip
+    float dFinger = length(p - a);
+    float fingerFlare = exp(-dFinger * 62.0) * (0.42 + uVocalEnergy * 0.16);
+
+    // Compact holographic target ring where her finger points on the DOM element
+    vec2 tDelta = p - b;
+    float dTarget = length(tDelta);
+    float ang = atan(tDelta.y, tDelta.x);
+    float targetDot = exp(-dTarget * 74.0) * 0.48;
+    float targetRing = exp(-pow((dTarget - 0.013) * 165.0, 2.0))
+      * (0.45 + 0.55 * smoothstep(-0.1, 0.25, sin(ang * 4.0 + uTime * 1.4))) * 0.46;
+    float pulseR = 0.011 + fract(uTime * 0.42) * 0.024;
+    float targetRipple = exp(-pow((dTarget - pulseR) * 115.0, 2.0)) * (1.0 - fract(uTime * 0.42)) * 0.26;
+
+    float intensity = (coreLine + haloLine + packet + fingerFlare + targetDot + targetRing + targetRipple) * uPointerAlpha;
+    if (intensity < 0.008) discard;
+
+    vec3 deepCyan = vec3(0.08, 0.60, 0.92);
+    vec3 brightCyan = vec3(0.32, 0.84, 0.96);
+    vec3 softCore = vec3(0.74, 0.94, 0.99);
+
+    vec3 col = mix(deepCyan, brightCyan, clamp(coreLine + targetRing, 0.0, 1.0));
+    col += softCore * clamp(coreLine * 0.28 + fingerFlare * 0.3 + targetDot * 0.32, 0.0, 0.42);
+
+    gl_FragColor = vec4(col, clamp(intensity, 0.0, 0.5));
+  }
+`;
+
+export class HologramHumanScene {
+  private readonly container: HTMLElement;
+  private readonly callbacks: HologramSceneCallbacks;
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene: THREE.Scene;
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly isSoftwareGl: boolean;
+
+  private readonly textures: Record<PoseKey, THREE.Texture>;
+  private readonly holoMaterial: THREE.ShaderMaterial;
+  private readonly screenTouchMaterial: THREE.ShaderMaterial;
+  private readonly pointerBeamMaterial: THREE.ShaderMaterial;
+  private readonly beamMaterial: THREE.ShaderMaterial;
+
+  private readonly stageGroup: THREE.Group;
+  private readonly holoRigGroup: THREE.Group;
+  private readonly holoPlane: THREE.Mesh;
+  private readonly palmAnchor: THREE.Object3D;
+  private readonly fingerTipAnchor: THREE.Object3D;
+  private readonly headAnchor: THREE.Object3D;
+  private readonly floorEmitter: THREE.Group;
+  private readonly floorOuterRing: THREE.Mesh;
+  private readonly floorMidRing: THREE.Mesh;
+  private readonly floorInnerRing: THREE.Mesh;
+  private readonly screenTouchPlane: THREE.Mesh;
+  private readonly pointerBeamPlane: THREE.Mesh;
+  private readonly particles: THREE.Points;
+  private readonly particleBasePositions: Float32Array;
+  private readonly burstParticles: THREE.Points;
+  private readonly burstVelocities: Float32Array;
+  private readonly burstMaterial: THREE.PointsMaterial;
+
+  private readonly tmpVec3A = new THREE.Vector3();
+  private readonly tmpVec3B = new THREE.Vector3();
+
+  private state: HologramSceneState = {
+    gesture: 'arrive',
+    isSpeaking: false,
+    isWalking: false,
+    targetScreenX: 0.74,
+    targetDepthZ: 0.18,
+    reducedMotion: false,
+    pointerNdcX: 0,
+    pointerNdcY: 0,
+  };
+
+  // High-frequency live vocal lip-sync features updated directly without React re-renders!
+  private liveVocal: VocalFeatures = {
+    jawOpen: 0,
+    lipWidth: 0,
+    vocalEnergy: 0,
+  };
+
+  // Live DOM-locked pointing target (normalized screen UV of the exact page element Daisy is explaining)
+  private pointTarget: PointTarget = {
+    screenU: 0.42,
+    screenV: 0.58,
+    active: false,
+  };
+  private smoothTargetU = 0.42;
+  private smoothTargetV = 0.58;
+  private pointerAlpha = 0;
+
+  private currentPose: PoseKey = 'welcome';
+  private targetPose: PoseKey = 'welcome';
+  private poseBlend = 1.0;
+
+  // Tap-to-look & scroll-coupled walking locomotion state
+  private tapLookRemaining = 0;
+  private tapLookUvX = 0.5;
+  private tapLookUvY = 0.5;
+  private smoothLookX = 0;
+  private smoothLookY = 0;
+  private smoothWorldX = 0.9;
+  private smoothWorldZ = 0.18;
+  private prevScrollY = typeof window !== 'undefined' ? window.scrollY : 0;
+  private smoothScrollSpeed = 0;
+  private scrollWalkDir = 1;
+
+  private rafId: number | null = null;
+  private timeoutId: number | null = null;
+  private disposed = false;
+  private contextLost = false;
+
+  private lastTimestamp = 0;
+  private elapsedTime = 0;
+  private arrivalProgress = 0.05;
+  private walkPhase = 0;
+  private walkBlend = 0;
+  private blinkTimer = 2.6;
+  private blinkAmount = 0;
+  private rippleAge = 99;
+  private autoTouchTimer = 0.7;
+  private touchGlow = 0;
+  private burstAge = 99;
+  private visibleWorldWidth = 3.4;
+
+  private readonly resizeObserver: ResizeObserver;
+  private readonly handleContextLostBound: (event: Event) => void;
+  private readonly handleContextRestoredBound: () => void;
+
+  constructor(container: HTMLElement, callbacks: HologramSceneCallbacks = {}) {
+    this.container = container;
+    this.callbacks = callbacks;
+
+    const width = Math.max(container.clientWidth || window.innerWidth || 1280, 320);
+    const height = Math.max(container.clientHeight || window.innerHeight || 720, 320);
+
+    const probeCanvas = document.createElement('canvas');
+    const probeGl =
+      probeCanvas.getContext('webgl2', { alpha: true }) ||
+      probeCanvas.getContext('webgl', { alpha: true });
+    this.isSoftwareGl = probeGl ? detectSoftwareGL(probeGl) : false;
+    if (probeGl) {
+      probeGl.getExtension('WEBGL_lose_context')?.loseContext();
+    }
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: !this.isSoftwareGl,
+      alpha: true,
+      powerPreference: 'high-performance',
+      premultipliedAlpha: true,
+    });
+    this.renderer.setPixelRatio(
+      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2)
+    );
+    this.renderer.setSize(width, height, false);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.setClearColor(0x000000, 0);
+
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
+    this.renderer.domElement.style.display = 'block';
+    this.renderer.domElement.setAttribute(
+      'aria-label',
+      'Animated photorealistic translucent 3D Daisy hologram'
+    );
+    container.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+
+    this.camera = new THREE.PerspectiveCamera(32, width / height, 0.1, 35);
+    this.camera.position.set(0, 1.02, 3.85);
+    this.camera.lookAt(0, 0.98, 0);
+
+    const loader = new THREE.TextureLoader();
+    const configureTex = (url: string): THREE.Texture => {
+      const tex = loader.load(url);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.generateMipmaps = true;
+      return tex;
+    };
+
+    this.textures = {
+      welcome: configureTex(welcomeImgUrl),
+      point: configureTex(pointImgUrl),
+      touch: configureTex(touchImgUrl),
+      walk: configureTex(walkImgUrl),
+    };
+
+    this.holoMaterial = new THREE.ShaderMaterial({
+      vertexShader: HOLO_KINEMATIC_VERT,
+      fragmentShader: HOLO_KINEMATIC_FRAG,
+      uniforms: {
+        uTexA: { value: this.textures.welcome },
+        uTexB: { value: this.textures.welcome },
+        uBlend: { value: 1.0 },
+        uTime: { value: 0 },
+        uBreath: { value: 0 },
+        uWalkBlend: { value: 0 },
+        uWalkPhase: { value: 0 },
+        uWalkDir: { value: 1 },
+        uArrival: { value: 0.05 },
+        uJawOpen: { value: 0 },
+        uLipWidth: { value: 0.45 },
+        uVocalEnergy: { value: 0 },
+        uMouthY: { value: POSE_MOUTH_Y.welcome },
+        uPoseSmile: { value: POSE_IS_SMILE.welcome },
+        uBlink: { value: 0 },
+        uLookX: { value: 0 },
+        uLookY: { value: 0 },
+        uHeadTilt: { value: 0 },
+        uTouchGlow: { value: 0 },
+        uReducedMotion: { value: 0 },
+      },
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+
+    this.beamMaterial = new THREE.ShaderMaterial({
+      vertexShader: BEAM_VERT,
+      fragmentShader: BEAM_FRAG,
+      uniforms: {
+        uTime: { value: 0 },
+        uReducedMotion: { value: 0 },
+      },
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+
+    this.screenTouchMaterial = new THREE.ShaderMaterial({
+      vertexShader: SCREEN_TOUCH_VERT,
+      fragmentShader: SCREEN_TOUCH_FRAG,
+      uniforms: {
+        uTime: { value: 0 },
+        uRippleAge: { value: 99 },
+        uTouchUv: { value: new THREE.Vector2(0.7, 0.62) },
+        uAspect: { value: width / height },
+      },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+
+    this.pointerBeamMaterial = new THREE.ShaderMaterial({
+      vertexShader: SCREEN_TOUCH_VERT,
+      fragmentShader: POINTER_BEAM_FRAG,
+      uniforms: {
+        uTime: { value: 0 },
+        uAspect: { value: width / height },
+        uFingerUv: { value: new THREE.Vector2(0.62, 0.62) },
+        uTargetUv: { value: new THREE.Vector2(0.38, 0.58) },
+        uPointerAlpha: { value: 0 },
+        uVocalEnergy: { value: 0 },
+      },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+
+    this.stageGroup = new THREE.Group();
+    this.scene.add(this.stageGroup);
+
+    const floorPack = this.buildFloorEmitter();
+    this.floorEmitter = floorPack.group;
+    this.floorOuterRing = floorPack.outerRing;
+    this.floorMidRing = floorPack.midRing;
+    this.floorInnerRing = floorPack.innerRing;
+    this.stageGroup.add(this.floorEmitter);
+
+    this.holoRigGroup = new THREE.Group();
+    this.stageGroup.add(this.holoRigGroup);
+
+    const planeW = 1.56;
+    const planeH = 2.08;
+    // Higher mesh resolution (60x76) so articulated limb, waist, head & jaw bends stay silky smooth
+    this.holoPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(planeW, planeH, 60, 76),
+      this.holoMaterial
+    );
+    this.holoPlane.position.set(0, planeH * 0.485, 0);
+    this.holoRigGroup.add(this.holoPlane);
+
+    this.palmAnchor = new THREE.Object3D();
+    this.palmAnchor.position.set(
+      (0.365 - 0.5) * planeW,
+      (0.72 - 0.5) * planeH,
+      0.16
+    );
+    this.holoPlane.add(this.palmAnchor);
+
+    // Exact pixel-verified pointing index fingertip UV (0.1473, 0.7667) on hologram_point_1797238781729.jpg
+    this.fingerTipAnchor = new THREE.Object3D();
+    this.fingerTipAnchor.position.set(
+      (0.1473 - 0.5) * planeW,
+      (0.7667 - 0.5) * planeH,
+      0.14
+    );
+    this.holoPlane.add(this.fingerTipAnchor);
+
+    this.headAnchor = new THREE.Object3D();
+    this.headAnchor.position.set(0, (0.875 - 0.5) * planeH, 0.14);
+    this.holoPlane.add(this.headAnchor);
+
+    const particlePack = this.buildAmbientParticles();
+    this.particles = particlePack.points;
+    this.particleBasePositions = particlePack.basePositions;
+    this.stageGroup.add(this.particles);
+
+    const burstPack = this.buildContactSparks();
+    this.burstParticles = burstPack.points;
+    this.burstVelocities = burstPack.velocities;
+    this.burstMaterial = burstPack.material;
+    this.scene.add(this.burstParticles);
+
+    this.pointerBeamPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      this.pointerBeamMaterial
+    );
+    this.scene.add(this.pointerBeamPlane);
+
+    this.screenTouchPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      this.screenTouchMaterial
+    );
+    this.scene.add(this.screenTouchPlane);
+    this.syncViewportMetrics();
+
+    this.smoothWorldX = this.screenXToWorldX(this.state.targetScreenX);
+    this.smoothWorldZ = this.state.targetDepthZ;
+    this.stageGroup.position.x = this.smoothWorldX;
+    this.stageGroup.position.z = this.smoothWorldZ;
+
+    this.handleContextLostBound = (event: Event) => {
+      event.preventDefault();
+      this.contextLost = true;
+      this.stopLoop();
+      this.callbacks.onContextLost?.();
+    };
+    this.handleContextRestoredBound = () => {
+      this.contextLost = false;
+      this.callbacks.onContextRestored?.();
+      this.startLoop();
+    };
+    this.renderer.domElement.addEventListener(
+      'webglcontextlost',
+      this.handleContextLostBound,
+      false
+    );
+    this.renderer.domElement.addEventListener(
+      'webglcontextrestored',
+      this.handleContextRestoredBound,
+      false
+    );
+
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(container);
+
+    this.startLoop();
+  }
+
+  private screenXToWorldX(screenX: number): number {
+    const clamped = THREE.MathUtils.clamp(screenX, 0.22, 0.82);
+    const ndcX = clamped * 2 - 1;
+    return ndcX * (this.visibleWorldWidth * 0.48);
+  }
+
+  private syncViewportMetrics(): void {
+    const dist = 2.05;
+    const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
+    const planeHeight = 2 * Math.tan(vFovRad / 2) * dist;
+    const planeWidth = planeHeight * this.camera.aspect;
+
+    this.screenTouchPlane.position.set(0, 1.0, this.camera.position.z - dist);
+    this.screenTouchPlane.scale.set(planeWidth, planeHeight, 1);
+    this.screenTouchMaterial.uniforms.uAspect.value = this.camera.aspect;
+
+    this.pointerBeamPlane.position.set(0, 1.0, this.camera.position.z - dist - 0.02);
+    this.pointerBeamPlane.scale.set(planeWidth, planeHeight, 1);
+    this.pointerBeamMaterial.uniforms.uAspect.value = this.camera.aspect;
+
+    const stageDist = this.camera.position.z - 0.15;
+    const stageH = 2 * Math.tan(vFovRad / 2) * stageDist;
+    this.visibleWorldWidth = stageH * this.camera.aspect;
+
+    const aspect = this.camera.aspect;
+    if (aspect < 0.85) {
+      this.stageGroup.position.y = -0.1;
+      this.stageGroup.scale.setScalar(0.74);
+    } else if (aspect < 1.35) {
+      this.stageGroup.position.y = -0.04;
+      this.stageGroup.scale.setScalar(0.94);
+    } else {
+      this.stageGroup.position.y = -0.02;
+      this.stageGroup.scale.setScalar(1.02);
+    }
+  }
+
+  private buildFloorEmitter(): {
+    group: THREE.Group;
+    outerRing: THREE.Mesh;
+    midRing: THREE.Mesh;
+    innerRing: THREE.Mesh;
+  } {
+    const group = new THREE.Group();
+
+    const outerRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.46, 0.49, 72),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.64,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    outerRing.rotation.x = -Math.PI / 2;
+    outerRing.position.y = 0.015;
+    group.add(outerRing);
+
+    const midRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.34, 0.365, 48, 1, 0, Math.PI * 1.45),
+      new THREE.MeshBasicMaterial({
+        color: 0x818cf8,
+        transparent: true,
+        opacity: 0.56,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    midRing.rotation.x = -Math.PI / 2;
+    midRing.position.y = 0.018;
+    group.add(midRing);
+
+    const innerRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.22, 0.245, 56),
+      new THREE.MeshBasicMaterial({
+        color: 0xe0f2fe,
+        transparent: true,
+        opacity: 0.52,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    innerRing.rotation.x = -Math.PI / 2;
+    innerRing.position.y = 0.02;
+    group.add(innerRing);
+
+    const coreDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(0.46, 56),
+      new THREE.MeshBasicMaterial({
+        color: 0x0284c7,
+        transparent: true,
+        opacity: 0.12,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    coreDisc.rotation.x = -Math.PI / 2;
+    coreDisc.position.y = 0.012;
+    group.add(coreDisc);
+
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.34, 0.48, 1.78, 40, 1, true),
+      this.beamMaterial
+    );
+    beam.position.y = 0.9;
+    group.add(beam);
+
+    return { group, outerRing, midRing, innerRing };
+  }
+
+  private buildAmbientParticles(): {
+    points: THREE.Points;
+    basePositions: Float32Array;
+  } {
+    const count = this.isSoftwareGl ? 70 : 155;
+    const positions = new Float32Array(count * 3);
+    const basePositions = new Float32Array(count * 3);
+
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2 * 8.0;
+      const radius = 0.18 + (((i * 23) % 100) / 100) * 0.52;
+      const y = (((i * 41) % 100) / 100) * 2.02;
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius * 0.65;
+
+      positions[i * 3] = x;
+      positions[i * 3 + 1] = y;
+      positions[i * 3 + 2] = z;
+
+      basePositions[i * 3] = x;
+      basePositions[i * 3 + 1] = y;
+      basePositions[i * 3 + 2] = z;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+    const mat = new THREE.PointsMaterial({
+      color: 0xbae6fd,
+      size: 0.022,
+      transparent: true,
+      opacity: 0.64,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    return { points: new THREE.Points(geo, mat), basePositions };
+  }
+
+  private buildContactSparks(): {
+    points: THREE.Points;
+    velocities: Float32Array;
+    material: THREE.PointsMaterial;
+  } {
+    const count = this.isSoftwareGl ? 12 : 18;
+    const positions = new Float32Array(count * 3);
+    const velocities = new Float32Array(count * 3);
+
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2 + (i % 5) * 0.14;
+      const speed = 0.18 + ((i * 17) % 10) * 0.045;
+      velocities[i * 3] = Math.cos(angle) * speed;
+      velocities[i * 3 + 1] = Math.sin(angle) * speed;
+      velocities[i * 3 + 2] = ((i % 3) - 1) * 0.08;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+    const material = new THREE.PointsMaterial({
+      color: 0x7dd3fc,
+      size: 0.017,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    return { points: new THREE.Points(geo, material), velocities, material };
+  }
+
+  public setState(partial: Partial<HologramSceneState>): void {
+    const prevGesture = this.state.gesture;
+    this.state = { ...this.state, ...partial };
+    const rm = this.state.reducedMotion ? 1 : 0;
+    this.holoMaterial.uniforms.uReducedMotion.value = rm;
+    this.beamMaterial.uniforms.uReducedMotion.value = rm;
+
+    if (
+      (partial.gesture === 'touchScreen' || partial.gesture === 'touchPanel') &&
+      prevGesture !== partial.gesture
+    ) {
+      this.autoTouchTimer = 0.42;
+    }
+  }
+
+  /**
+   * Direct zero-re-render feed of 60fps vocal lip-sync features from Daisy's MP3 audio!
+   */
+  public setVocalFeatures(features: VocalFeatures): void {
+    this.liveVocal = features;
+  }
+
+  /**
+   * Direct zero-re-render feed of the live viewport UV coordinates of the DOM element Daisy is explaining!
+   */
+  public setPointTarget(target: PointTarget): void {
+    this.pointTarget = target;
+  }
+
+  /**
+   * Accurate 3D-projected hit test against Daisy's current body silhouette in viewport UV space (0..1).
+   * Used so tapping directly on Daisy stops/pauses (or resumes) her with zero visible buttons.
+   */
+  public hitTestAvatar(screenU: number, screenV: number): boolean {
+    this.stageGroup.updateMatrixWorld(true);
+    this.headAnchor.getWorldPosition(this.tmpVec3A);
+    this.tmpVec3A.y += 0.24; // top of hair above head center
+    this.tmpVec3A.project(this.camera);
+    const centerU = (this.tmpVec3A.x + 1) * 0.5;
+    const topV = (this.tmpVec3A.y + 1) * 0.5;
+
+    this.tmpVec3B.set(0, 0.04, 0).applyMatrix4(this.holoRigGroup.matrixWorld);
+    this.tmpVec3B.project(this.camera);
+    const bottomV = (this.tmpVec3B.y + 1) * 0.5;
+
+    const halfW = this.camera.aspect < 0.85 ? 0.16 : 0.095;
+    return (
+      Math.abs(screenU - centerU) <= halfW &&
+      screenV >= Math.min(bottomV, topV) - 0.02 &&
+      screenV <= Math.max(bottomV, topV) + 0.02
+    );
+  }
+
+  private transitionPose(nextPose: PoseKey): void {
+    if (nextPose === this.targetPose) return;
+    this.currentPose = this.targetPose;
+    this.targetPose = nextPose;
+    this.holoMaterial.uniforms.uTexA.value = this.textures[this.currentPose];
+    this.holoMaterial.uniforms.uTexB.value = this.textures[this.targetPose];
+    this.poseBlend = 0.0;
+  }
+
+  public lookAtScreenTap(screenU: number, screenV: number): void {
+    this.tapLookUvX = THREE.MathUtils.clamp(screenU, 0.04, 0.96);
+    this.tapLookUvY = THREE.MathUtils.clamp(screenV, 0.04, 0.96);
+    this.tapLookRemaining = 2.9;
+    this.triggerScreenTouchRipple({ u: this.tapLookUvX, v: this.tapLookUvY });
+  }
+
+  public triggerScreenTouchRipple(overrideUv?: { u: number; v: number }): void {
+    let touchU = overrideUv?.u ?? 0.72;
+    let touchV = overrideUv?.v ?? 0.62;
+
+    if (!overrideUv) {
+      this.palmAnchor.getWorldPosition(this.tmpVec3A);
+      this.tmpVec3B.copy(this.tmpVec3A).project(this.camera);
+      touchU = THREE.MathUtils.clamp((this.tmpVec3B.x + 1) * 0.5, 0.08, 0.92);
+      touchV = THREE.MathUtils.clamp((this.tmpVec3B.y + 1) * 0.5, 0.08, 0.92);
+    }
+
+    this.rippleAge = 0;
+    this.touchGlow = 1;
+    this.screenTouchMaterial.uniforms.uTouchUv.value.set(touchU, touchV);
+    this.screenTouchMaterial.uniforms.uRippleAge.value = 0;
+
+    const worldX =
+      (touchU - 0.5) * this.screenTouchPlane.scale.x +
+      this.screenTouchPlane.position.x;
+    const worldY =
+      (touchV - 0.5) * this.screenTouchPlane.scale.y +
+      this.screenTouchPlane.position.y;
+    const worldZ = this.screenTouchPlane.position.z + 0.02;
+
+    const posAttr = this.burstParticles.geometry.getAttribute(
+      'position'
+    ) as THREE.BufferAttribute;
+    const arr = posAttr.array as Float32Array;
+    for (let i = 0; i < arr.length; i += 3) {
+      arr[i] = worldX;
+      arr[i + 1] = worldY;
+      arr[i + 2] = worldZ;
+    }
+    posAttr.needsUpdate = true;
+    this.burstAge = 0;
+    this.burstMaterial.opacity = 0.45;
+
+    this.callbacks.onScreenTouch?.();
+  }
+
+  public resize(): void {
+    if (this.disposed) return;
+    const width = Math.max(this.container.clientWidth || window.innerWidth || 1280, 320);
+    const height = Math.max(this.container.clientHeight || window.innerHeight || 720, 320);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(width, height, false);
+    this.syncViewportMetrics();
+  }
+
+  private updateFrame(dt: number): void {
+    this.elapsedTime += dt;
+    const t = this.elapsedTime;
+    const reduced = this.state.reducedMotion;
+
+    this.arrivalProgress = reduced
+      ? 1
+      : Math.min(1, this.arrivalProgress + dt * 0.95);
+    this.poseBlend = reduced ? 1 : Math.min(1, this.poseBlend + dt * 2.5);
+
+    this.holoMaterial.uniforms.uTime.value = t;
+    this.holoMaterial.uniforms.uArrival.value = this.arrivalProgress;
+    this.holoMaterial.uniforms.uBlend.value = this.poseBlend;
+    this.screenTouchMaterial.uniforms.uTime.value = t;
+    this.beamMaterial.uniforms.uTime.value = t;
+
+    // === 1. WORD-LOCKED REAL-TIME VOCAL LIP SYNC (ZERO FAKE FLAPPING DURING PAUSES!) ===
+    const targetJaw = reduced ? 0 : THREE.MathUtils.clamp(this.liveVocal.jawOpen, 0, 1);
+    const targetLipW = reduced ? 0.45 : THREE.MathUtils.clamp(this.liveVocal.lipWidth, 0, 1);
+    const targetEnergy = reduced ? 0 : THREE.MathUtils.clamp(this.liveVocal.vocalEnergy, 0, 1);
+
+    // Fast attack on spoken syllables, crisp snap-close on consonants & pauses between words
+    const jawSmooth = targetJaw > this.holoMaterial.uniforms.uJawOpen.value ? 34 : 26;
+    this.holoMaterial.uniforms.uJawOpen.value = THREE.MathUtils.damp(
+      this.holoMaterial.uniforms.uJawOpen.value,
+      targetJaw,
+      jawSmooth,
+      dt
+    );
+    this.holoMaterial.uniforms.uLipWidth.value = THREE.MathUtils.damp(
+      this.holoMaterial.uniforms.uLipWidth.value,
+      targetLipW,
+      20,
+      dt
+    );
+    this.holoMaterial.uniforms.uVocalEnergy.value = THREE.MathUtils.damp(
+      this.holoMaterial.uniforms.uVocalEnergy.value,
+      targetEnergy,
+      16,
+      dt
+    );
+
+    // Keep exact pixel-measured lip seam & photographic smile flag aligned cleanly during pose cross-fades
+    const blendSmooth = this.poseBlend * this.poseBlend * (3 - 2 * this.poseBlend);
+    this.holoMaterial.uniforms.uMouthY.value = THREE.MathUtils.lerp(
+      POSE_MOUTH_Y[this.currentPose],
+      POSE_MOUTH_Y[this.targetPose],
+      blendSmooth
+    );
+    this.holoMaterial.uniforms.uPoseSmile.value = THREE.MathUtils.lerp(
+      POSE_IS_SMILE[this.currentPose],
+      POSE_IS_SMILE[this.targetPose],
+      blendSmooth
+    );
+
+    // === 2. GROUNDED NATURAL HUMAN BREATHING & POISED HEAD EXPRESSION ===
+    // Slow, natural ~14 breaths/min human cadence (never watery or fast)
+    const breath = reduced ? 0 : Math.sin(t * 1.35) * 0.5 + 0.5;
+    this.holoMaterial.uniforms.uBreath.value = breath;
+
+    // Natural poised stillness with subtle speaking head tilt/nod emphasis
+    const rawTilt = reduced
+      ? 0
+      : Math.sin(t * 0.42) * 0.35 + targetEnergy * Math.sin(t * 2.4) * 0.45;
+    this.holoMaterial.uniforms.uHeadTilt.value = THREE.MathUtils.damp(
+      this.holoMaterial.uniforms.uHeadTilt.value,
+      rawTilt,
+      6.0,
+      dt
+    );
+
+    // Natural eye blinking
+    if (!reduced) {
+      this.blinkTimer -= dt;
+      if (this.blinkTimer <= 0) {
+        this.blinkAmount = 1;
+        this.blinkTimer = 2.6 + (Math.sin(t * 1.9) + 1) * 1.3;
+      }
+      this.blinkAmount = Math.max(0, this.blinkAmount - dt * 8.0);
+      this.holoMaterial.uniforms.uBlink.value = Math.sin(this.blinkAmount * Math.PI);
+    } else {
+      this.holoMaterial.uniforms.uBlink.value = 0;
+    }
+
+    // Screen touch ripple + sparks decay (compact & gentle)
+    if (this.rippleAge < 1.8) {
+      this.rippleAge += dt;
+      this.screenTouchMaterial.uniforms.uRippleAge.value = this.rippleAge;
+    }
+    this.touchGlow = THREE.MathUtils.damp(this.touchGlow, 0, 3.6, dt);
+    this.holoMaterial.uniforms.uTouchGlow.value = this.touchGlow;
+
+    if (this.burstAge < 0.78) {
+      this.burstAge += dt;
+      const posAttr = this.burstParticles.geometry.getAttribute(
+        'position'
+      ) as THREE.BufferAttribute;
+      const arr = posAttr.array as Float32Array;
+      for (let i = 0; i < arr.length; i += 3) {
+        arr[i] += this.burstVelocities[i] * dt;
+        arr[i + 1] += this.burstVelocities[i + 1] * dt;
+        arr[i + 2] += this.burstVelocities[i + 2] * dt;
+      }
+      posAttr.needsUpdate = true;
+      this.burstMaterial.opacity = Math.max(0, (1 - this.burstAge / 0.72) * 0.45);
+    } else {
+      this.burstMaterial.opacity = 0;
+    }
+
+    // === 3. 1:1 SCROLL-COUPLED WALKING WITH THE OPTICAL TUNNEL BACKGROUND ===
+    const currentScrollY = typeof window !== 'undefined' ? window.scrollY : 0;
+    const rawScrollDelta = currentScrollY - this.prevScrollY;
+    this.prevScrollY = currentScrollY;
+
+    const instantScrollSpeed = Math.min(Math.abs(rawScrollDelta) / Math.max(dt, 0.008) / 360, 2.6);
+    if (Math.abs(rawScrollDelta) > 0.5) {
+      this.scrollWalkDir = rawScrollDelta > 0 ? 1 : -1;
+    }
+    this.smoothScrollSpeed = THREE.MathUtils.damp(
+      this.smoothScrollSpeed,
+      instantScrollSpeed,
+      7.5,
+      dt
+    );
+
+    // Sync lateral & depth weave organically with the scrolling optical tunnel!
+    const maxDocScroll =
+      typeof document !== 'undefined'
+        ? Math.max(document.documentElement.scrollHeight - window.innerHeight, 1)
+        : 1;
+    const scrollRatio = THREE.MathUtils.clamp(currentScrollY / maxDocScroll, 0, 1);
+
+    // Grounded lateral position: stays firmly planted while talking, moves intentionally when scrolling or changing sections!
+    const scrollShiftX = reduced ? 0 : Math.sin(scrollRatio * Math.PI * 3.0) * 0.04;
+    const tunnelDepthPulse = reduced
+      ? 0
+      : Math.sin(scrollRatio * Math.PI * 6.0) * 0.1;
+
+    const goalWorldX = this.screenXToWorldX(this.state.targetScreenX + scrollShiftX);
+    const isTouchingScreen =
+      this.state.gesture === 'touchScreen' || this.state.gesture === 'touchPanel';
+    const goalWorldZ = isTouchingScreen
+      ? Math.max(this.state.targetDepthZ, 0.46)
+      : this.state.targetDepthZ + tunnelDepthPulse;
+
+    const dxToGoal = goalWorldX - this.smoothWorldX;
+    const dzToGoal = goalWorldZ - this.smoothWorldZ;
+    const lateralSpeed = Math.hypot(dxToGoal, dzToGoal);
+
+    this.smoothWorldX = THREE.MathUtils.damp(this.smoothWorldX, goalWorldX, 2.2, dt);
+    this.smoothWorldZ = THREE.MathUtils.damp(this.smoothWorldZ, goalWorldZ, 2.6, dt);
+    this.stageGroup.position.x = this.smoothWorldX;
+    this.stageGroup.position.z = this.smoothWorldZ;
+
+    const isScrolling = this.smoothScrollSpeed > 0.06;
+    const isActivelyWalking =
+      !reduced &&
+      (this.state.isWalking ||
+        isScrolling ||
+        lateralSpeed > 0.14 ||
+        this.state.gesture === 'walk');
+
+    const targetWalkBlend = isActivelyWalking
+      ? THREE.MathUtils.clamp(
+          Math.max(
+            this.state.isWalking ? 1.0 : 0,
+            this.smoothScrollSpeed * 1.15,
+            lateralSpeed * 1.5
+          ),
+          0.35,
+          1.0
+        )
+      : 0;
+
+    this.walkBlend = THREE.MathUtils.damp(this.walkBlend, targetWalkBlend, 6.5, dt);
+
+    // Advance walking stride directly with real scroll pixels + crisp human walking cadence
+    if (this.walkBlend > 0.01) {
+      const scrollStepRadians = rawScrollDelta * 0.028;
+      const timeStepRadians =
+        dt * (4.2 + Math.min(lateralSpeed * 1.5, 2.0)) * this.scrollWalkDir;
+      this.walkPhase +=
+        Math.abs(rawScrollDelta) > 0.5
+          ? scrollStepRadians + timeStepRadians * 0.3
+          : timeStepRadians;
+    }
+
+    this.holoMaterial.uniforms.uWalkBlend.value = this.walkBlend;
+    this.holoMaterial.uniforms.uWalkPhase.value = this.walkPhase;
+    this.holoMaterial.uniforms.uWalkDir.value = this.scrollWalkDir;
+
+    // Switch cleanly into her walking stance while striding with the scrolling screen or crossing the viewport
+    const desiredPose = resolvePoseKey(
+      this.state.gesture,
+      this.state.isWalking || this.smoothScrollSpeed > 0.24 || lateralSpeed > 0.28
+    );
+    this.transitionPose(desiredPose);
+
+    if (isTouchingScreen && !isScrolling && lateralSpeed < 0.16 && !reduced) {
+      this.autoTouchTimer -= dt;
+      if (this.autoTouchTimer <= 0) {
+        this.triggerScreenTouchRipple();
+        this.autoTouchTimer = 3.2;
+      }
+    }
+
+    // === 4. TAP-TO-LOOK GAZE, PRESENTER POINTING BEAM & HEAD TRACKING ===
+    this.headAnchor.getWorldPosition(this.tmpVec3A);
+    this.tmpVec3B.copy(this.tmpVec3A).project(this.camera);
+    const headUvX = (this.tmpVec3B.x + 1) * 0.5;
+    const headUvY = (this.tmpVec3B.y + 1) * 0.5;
+
+    // Project Daisy's exact outstretched index fingertip into viewport UV space
+    this.fingerTipAnchor.getWorldPosition(this.tmpVec3A);
+    this.tmpVec3B.copy(this.tmpVec3A).project(this.camera);
+    const fingerUvX = THREE.MathUtils.clamp((this.tmpVec3B.x + 1) * 0.5, 0.02, 0.98);
+    const fingerUvY = THREE.MathUtils.clamp((this.tmpVec3B.y + 1) * 0.5, 0.02, 0.98);
+
+    const isActivelyPointing =
+      !reduced &&
+      this.pointTarget.active &&
+      this.targetPose === 'point' &&
+      this.poseBlend > 0.5 &&
+      this.walkBlend < 0.32;
+
+    this.smoothTargetU = THREE.MathUtils.damp(
+      this.smoothTargetU,
+      THREE.MathUtils.clamp(this.pointTarget.screenU, 0.06, 0.92),
+      9.0,
+      dt
+    );
+    this.smoothTargetV = THREE.MathUtils.damp(
+      this.smoothTargetV,
+      THREE.MathUtils.clamp(this.pointTarget.screenV, 0.1, 0.9),
+      9.0,
+      dt
+    );
+    this.pointerAlpha = THREE.MathUtils.damp(
+      this.pointerAlpha,
+      isActivelyPointing ? 1.0 : 0.0,
+      isActivelyPointing ? 6.5 : 10.0,
+      dt
+    );
+
+    this.pointerBeamMaterial.uniforms.uTime.value = t;
+    this.pointerBeamMaterial.uniforms.uFingerUv.value.set(fingerUvX, fingerUvY);
+    this.pointerBeamMaterial.uniforms.uTargetUv.value.set(
+      this.smoothTargetU,
+      this.smoothTargetV
+    );
+    this.pointerBeamMaterial.uniforms.uPointerAlpha.value = this.pointerAlpha;
+    this.pointerBeamMaterial.uniforms.uVocalEnergy.value =
+      this.holoMaterial.uniforms.uVocalEnergy.value;
+
+    let desiredLookX = 0;
+    let desiredLookY = 0;
+
+    if (this.tapLookRemaining > 0) {
+      this.tapLookRemaining = Math.max(0, this.tapLookRemaining - dt);
+      desiredLookX = THREE.MathUtils.clamp((this.tapLookUvX - headUvX) * 2.5, -1.0, 1.0);
+      desiredLookY = THREE.MathUtils.clamp((this.tapLookUvY - headUvY) * 2.2, -0.85, 0.85);
+    } else if (!reduced) {
+      const pointerUvX = (this.state.pointerNdcX + 1) * 0.5;
+      const pointerUvY = (-this.state.pointerNdcY + 1) * 0.5;
+      if (isActivelyPointing) {
+        // Real presenter gaze: glances cleanly at the exact DOM element she's pointing at,
+        // and periodically checks back with the visitor while speaking!
+        const checkVisitor = Math.sin(t * 0.65) > 0.55;
+        const targetLookX = THREE.MathUtils.clamp((this.smoothTargetU - headUvX) * 1.45, -0.78, 0.25);
+        const targetLookY = THREE.MathUtils.clamp((this.smoothTargetV - headUvY) * 1.35, -0.55, 0.45);
+        desiredLookX = checkVisitor ? -0.1 : targetLookX;
+        desiredLookY = checkVisitor ? 0.0 : targetLookY;
+      } else if (this.state.gesture === 'pointLeft') {
+        desiredLookX = -0.38;
+        desiredLookY = -0.02;
+      } else {
+        desiredLookX = THREE.MathUtils.clamp((pointerUvX - headUvX) * 0.52, -0.42, 0.42);
+        desiredLookY = THREE.MathUtils.clamp((pointerUvY - headUvY) * 0.36, -0.3, 0.3);
+      }
+    }
+
+    const lookDamp = this.tapLookRemaining > 0 ? 8.5 : 4.2;
+    this.smoothLookX = THREE.MathUtils.damp(this.smoothLookX, desiredLookX, lookDamp, dt);
+    this.smoothLookY = THREE.MathUtils.damp(this.smoothLookY, desiredLookY, lookDamp, dt);
+    this.holoMaterial.uniforms.uLookX.value = this.smoothLookX;
+    this.holoMaterial.uniforms.uLookY.value = this.smoothLookY;
+
+    // Grounded, rigid-body 3D human posture & locomotion (poised stillness + crisp walking gait, ZERO watery wobble!)
+    const walkDirectionYaw =
+      lateralSpeed > 0.1
+        ? THREE.MathUtils.clamp(dxToGoal * 0.28, -0.26, 0.26)
+        : 0;
+    const tapBodyYaw =
+      this.tapLookRemaining > 0 ? this.smoothLookX * 0.22 : this.smoothLookX * 0.08;
+    const tapBodyPitch =
+      this.tapLookRemaining > 0 ? -this.smoothLookY * 0.08 : -this.smoothLookY * 0.03;
+    const baseYaw = this.state.gesture === 'pointLeft' ? -0.18 : -0.04;
+    // Slight natural vertical pitch adjustment toward the target when pointing high or low on screen
+    const pointPitch = isActivelyPointing
+      ? THREE.MathUtils.clamp((0.58 - this.smoothTargetV) * 0.12, -0.06, 0.06)
+      : 0;
+    // Crisp human double-step vertical bounce ONLY when walking (zero floating bob when standing still!)
+    const walkBobY = this.walkBlend * Math.abs(Math.sin(this.walkPhase)) * 0.038;
+    const walkForwardLean = this.walkBlend * 0.042 * this.scrollWalkDir;
+    // Subtle natural speaking nod emphasis synced to real spoken energy
+    const speakPitchNod = reduced ? 0 : targetEnergy * Math.sin(t * 3.8) * 0.016;
+    // Subtle grounded weight-shift turn only during speech or walking
+    const groundedPostureYaw = reduced ? 0 : Math.sin(t * 0.34) * 0.024;
+    const walkShoulderRoll = this.walkBlend * Math.sin(this.walkPhase) * 0.022;
+
+    this.holoRigGroup.position.y = THREE.MathUtils.damp(
+      this.holoRigGroup.position.y,
+      walkBobY,
+      10.0,
+      dt
+    );
+    this.holoRigGroup.rotation.y = THREE.MathUtils.damp(
+      this.holoRigGroup.rotation.y,
+      baseYaw + walkDirectionYaw + tapBodyYaw + groundedPostureYaw,
+      5.5,
+      dt
+    );
+    this.holoRigGroup.rotation.x = THREE.MathUtils.damp(
+      this.holoRigGroup.rotation.x,
+      (isTouchingScreen ? 0.04 : 0) + walkForwardLean + tapBodyPitch + speakPitchNod + pointPitch,
+      6.0,
+      dt
+    );
+    this.holoRigGroup.rotation.z = THREE.MathUtils.damp(
+      this.holoRigGroup.rotation.z,
+      walkShoulderRoll,
+      6.5,
+      dt
+    );
+
+    if (!reduced) {
+      const ringBoost = 1 + this.smoothScrollSpeed * 1.4;
+      this.floorOuterRing.rotation.z += dt * 0.28 * ringBoost * this.scrollWalkDir;
+      this.floorMidRing.rotation.z -= dt * 0.62 * ringBoost;
+      this.floorInnerRing.rotation.z += dt * 0.48 * ringBoost;
+
+      const posAttr = this.particles.geometry.getAttribute(
+        'position'
+      ) as THREE.BufferAttribute;
+      const arr = posAttr.array as Float32Array;
+      for (let i = 0; i < arr.length; i += 3) {
+        const baseY = this.particleBasePositions[i + 1];
+        arr[i] = this.particleBasePositions[i] + Math.sin(t * 0.8 + i) * 0.028;
+        arr[i + 1] = (baseY + t * 0.19) % 2.04;
+        arr[i + 2] = this.particleBasePositions[i + 2] + Math.cos(t * 0.72 + i) * 0.028;
+      }
+      posAttr.needsUpdate = true;
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private scheduleNextSoftwareFrame(): void {
+    const gl = this.renderer.getContext();
+    const isWebGL2 =
+      typeof WebGL2RenderingContext !== 'undefined' &&
+      gl instanceof WebGL2RenderingContext;
+
+    const schedulePause = () => {
+      if (this.disposed || this.contextLost) return;
+      this.timeoutId = window.setTimeout(() => {
+        if (this.disposed || this.contextLost) return;
+        this.rafId = window.requestAnimationFrame(this.tick);
+      }, 80);
+    };
+
+    if (isWebGL2) {
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (sync) {
+        gl.flush();
+        const poll = () => {
+          if (this.disposed || this.contextLost) {
+            gl.deleteSync(sync);
+            return;
+          }
+          const status = gl.clientWaitSync(sync, 0, 0);
+          if (status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED) {
+            gl.deleteSync(sync);
+            schedulePause();
+          } else {
+            this.timeoutId = window.setTimeout(poll, 16);
+          }
+        };
+        poll();
+        return;
+      }
+    }
+
+    schedulePause();
+  }
+
+  private readonly tick = (timestamp: number): void => {
+    if (this.disposed || this.contextLost) return;
+
+    const dt =
+      this.lastTimestamp === 0
+        ? 0.016
+        : Math.min((timestamp - this.lastTimestamp) / 1000, 0.08);
+    this.lastTimestamp = timestamp;
+
+    this.updateFrame(dt);
+
+    if (this.isSoftwareGl) {
+      this.scheduleNextSoftwareFrame();
+    } else {
+      this.rafId = window.requestAnimationFrame(this.tick);
+    }
+  };
+
+  private startLoop(): void {
+    if (this.disposed || this.contextLost) return;
+    this.lastTimestamp = 0;
+    this.rafId = window.requestAnimationFrame(this.tick);
+  }
+
+  private stopLoop(): void {
+    if (this.rafId !== null) {
+      window.cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this.timeoutId !== null) {
+      window.clearTimeout(this.timeoutId);
+      this.timeoutId = null;
+    }
+  }
+
+  public dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.stopLoop();
+    this.resizeObserver.disconnect();
+
+    this.renderer.domElement.removeEventListener(
+      'webglcontextlost',
+      this.handleContextLostBound
+    );
+    this.renderer.domElement.removeEventListener(
+      'webglcontextrestored',
+      this.handleContextRestoredBound
+    );
+
+    Object.values(this.textures).forEach((tex) => tex.dispose());
+
+    this.scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {
+        obj.geometry.dispose();
+        if (Array.isArray(obj.material)) {
+          obj.material.forEach((m) => m.dispose());
+        } else {
+          obj.material.dispose();
+        }
+      }
+    });
+
+    this.renderer.dispose();
+
+    if (this.renderer.domElement.parentNode === this.container) {
+      this.container.removeChild(this.renderer.domElement);
+    }
+  }
+}

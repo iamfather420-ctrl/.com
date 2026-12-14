@@ -39,7 +39,10 @@ export function PhilosophySection() {
         </div>
 
         {/* Six Core Principles Grid */}
-        <div className="mt-12 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+        <div
+          data-daisy-target="philosophy-principles"
+          className="mt-12 grid gap-6 rounded-xl p-1 md:grid-cols-2 lg:grid-cols-3"
+        >
           {CORE_PRINCIPLES.map((principle, index) => (
             <article
               key={principle.title}
@@ -64,7 +67,10 @@ export function PhilosophySection() {
         </div>
 
         {/* Architectural Distinctions Deep-Dive */}
-        <div className="mt-16 rounded-xl border border-white/10 bg-[#0A0E14] p-6 sm:p-10">
+        <div
+          data-daisy-target="philosophy-distinctions"
+          className="mt-16 rounded-xl border border-white/10 bg-[#0A0E14] p-6 sm:p-10"
+        >
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-2xl">
               <p className="text-sm font-medium text-cyan-400">

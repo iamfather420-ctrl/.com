@@ -13,6 +13,7 @@ import { ContactSection } from './components/ContactSection';
 import { Footer } from './components/Footer';
 import { LegalDocumentType, LegalModal } from './components/LegalModal';
 import { SolvexHolographicGuide } from './components/SolvexHolographicGuide';
+import type { WalkthroughSectionId } from './hologram/daisyAdapter';
 import { CAPABILITIES } from './data/solvexContent';
 import {
   CartItem,
@@ -133,7 +134,10 @@ export default function App() {
           <div className="mx-auto w-full max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
             <div className="grid items-center gap-12 lg:grid-cols-12">
               {/* Hero Left: Translucent obsidian framing panel for crisp readability */}
-              <div className="rounded-2xl border border-white/12 bg-[#050608]/76 p-6 backdrop-blur-md sm:p-9 lg:col-span-7">
+              <div
+                data-daisy-target="hero-panel"
+                className="rounded-2xl border border-white/12 bg-[#050608]/76 p-6 backdrop-blur-md sm:p-9 lg:col-span-7"
+              >
                 <p className="font-mono text-xs font-medium tracking-[0.22em] text-cyan-400">
                   SOLVEX · THE INFINITE SPACE SOLUTION ENGINE
                 </p>
@@ -177,25 +181,6 @@ export default function App() {
                   >
                     Explore the Architecture
                   </a>
-
-                  <a
-                    href="https://uarefake.space/intake"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-cyan-400/45 bg-cyan-950/55 px-5 py-3 text-sm font-semibold text-cyan-100 whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-cyan-300 hover:bg-cyan-900/65"
-                  >
-                    Submit a Business Problem
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </a>
-
-                  <a
-                    href="https://uarefake.space/guest-preview"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex min-h-[44px] items-center justify-center px-3 py-3 text-sm font-medium text-cyan-300 whitespace-nowrap shrink-0 transition-colors duration-150 hover:text-cyan-200"
-                  >
-                    Enter as Guest
-                  </a>
                 </div>
               </div>
 
@@ -235,7 +220,10 @@ export default function App() {
         >
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="grid gap-12 lg:grid-cols-12 lg:items-start">
-              <div className="rounded-xl border border-white/10 bg-[#06090F]/82 p-6 backdrop-blur-md sm:p-8 lg:col-span-6">
+              <div
+                data-daisy-target="about-intro"
+                className="rounded-xl border border-white/10 bg-[#06090F]/82 p-6 backdrop-blur-md sm:p-8 lg:col-span-6"
+              >
                 <p className="text-sm font-medium text-cyan-400">
                   What Is SOLVEX? · About SOLVEX
                 </p>
@@ -287,7 +275,10 @@ export default function App() {
                   </ol>
                 </div>
 
-                <div className="rounded-xl border border-cyan-500/40 bg-[#0B111B]/88 p-6 backdrop-blur-md">
+                <div
+                  data-daisy-target="about-solvex-card"
+                  className="rounded-xl border border-cyan-500/40 bg-[#0B111B]/88 p-6 backdrop-blur-md"
+                >
                   <p className="font-mono text-xs text-cyan-400">
                     SOLVEX Architecture
                   </p>
@@ -409,8 +400,10 @@ export default function App() {
         onClose={() => setLegalDoc(null)}
       />
 
-      {/* Interactive holographic guide; presentation only, no operational authority. */}
-      <SolvexHolographicGuide />
+      {/* Interactive 3D Holographic Business Representative & Walkthrough */}
+      <SolvexHolographicGuide
+        activeSection={activeSection as WalkthroughSectionId}
+      />
     </div>
   );
 }

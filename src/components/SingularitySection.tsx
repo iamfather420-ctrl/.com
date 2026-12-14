@@ -60,7 +60,10 @@ export function SingularitySection() {
         </div>
 
         {/* 6-Stage SOLVEX Connection Sequence */}
-        <div className="mt-12 rounded-xl border border-white/12 bg-[#080C12]/84 p-6 backdrop-blur-md sm:p-10">
+        <div
+          data-daisy-target="singularity-stages"
+          className="mt-12 rounded-xl border border-white/12 bg-[#080C12]/84 p-6 backdrop-blur-md sm:p-10"
+        >
           <div className="flex flex-col gap-4 border-b border-white/10 pb-8 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-2xl">
               <p className="text-sm font-medium text-cyan-400">

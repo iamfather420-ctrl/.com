@@ -59,6 +59,15 @@
   animation: reverseOrbit 36s linear infinite;
 }
 
+[data-daisy-target] {
+  transition: box-shadow 420ms ease, border-color 420ms ease;
+}
+
+[data-daisy-highlighted="true"] {
+  box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.52), 0 0 34px rgba(6, 182, 212, 0.16);
+  border-color: rgba(34, 211, 238, 0.55) !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

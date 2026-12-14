@@ -108,7 +108,10 @@ export function MarketplaceSection({
 
         {/* Catalog Body: Honest Empty State OR Structured Product Grid */}
         {isCatalogEmpty ? (
-          <div className="mt-10 rounded-xl border border-white/12 bg-[#0A0E15] p-8 sm:p-12">
+          <div
+            data-daisy-target="marketplace-catalog"
+            className="mt-10 rounded-xl border border-white/12 bg-[#0A0E15] p-8 sm:p-12"
+          >
             <div className="grid gap-10 lg:grid-cols-12 lg:items-center">
               <div className="lg:col-span-7">
                 <p className="font-mono text-xs font-semibold tracking-wider text-cyan-400">

@@ -1,353 +1,746 @@
-import { FormEvent, useEffect, useRef, useState } from 'react';
-import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MessageCircle, Pause, Play, RotateCcw, Send, Volume2, VolumeX, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { HologramCanvas, HologramCanvasHandle } from './HologramCanvas';
+import type { ExtendedHologramGesture } from '../hologram/HologramHuman3D';
+import { sampleDaisyLipSync } from '../hologram/daisyLipSyncTrack';
+import type {
+  DaisyAdapterConfig,
+  WalkthroughSectionId,
+} from '../hologram/daisyAdapter';
 
-const TOUR = [
-  { id: 'home', label: 'WELCOME', line: 'Hi, welcome. I’m Daisy, and I’ll be your guide through SOLVEX. We can take a look around together.', pose: 'present' },
-  { id: 'singularity', label: 'THE BIG PICTURE', line: 'At its heart, SOLVEX starts with a real business problem and works toward a solution that can be tested and verified.', pose: 'walk' },
-  { id: 'about', label: 'WHAT IS SOLVEX', line: 'Rather than asking you to squeeze a problem into existing software, we start with what you actually need. Then we work through the constraints together.', pose: 'touch' },
-  { id: 'philosophy', label: 'GOVERNING PRINCIPLES', line: 'One important distinction: having a capability doesn’t automatically mean it’s authorized to run. And a claim isn’t the same thing as proof.', pose: 'present' },
-  { id: 'technology', label: 'THE ENGINE', line: 'The process begins with your problem, moves through the paradox engine and solution development, and then into independent verification. Software only moves forward when the required checks and approvals are in place.', pose: 'touch' },
-  { id: 'capabilities', label: 'CAPABILITIES', line: 'Here’s what the system is built to do. I’ll distinguish designed capabilities from results that have actually been verified.', pose: 'present' },
-  { id: 'marketplace', label: 'THE MARKETPLACE', line: 'You’ll notice the marketplace is empty right now. That’s intentional. A solution only belongs here after it has passed the required testing, verification, and release approval. No guesswork—proof before purchase.', pose: 'touch' },
-  { id: 'contact', label: 'NEXT STEPS', line: 'If you have a business problem or want to talk about working together, the contact section is a good place to start. Thanks for spending a little time with me.', pose: 'present' },
+const DAISY_VOICE_MP3_URL =
+  '/assets/aistudio/welcome-i-m-daisy-and-i-d-like-to-show-ttsmaker.app_3d53cdb9.mp3';
+
+interface DaisyTimelineCue {
+  time: number;
+  sectionId: WalkthroughSectionId;
+  targetSelector?: string;
+  aimXRatio?: number; // 0..1 horizontal point inside target rect where fingertip beam lands
+  aimYRatio?: number; // 0..1 vertical point inside target rect (0=top, 1=bottom)
+  title: string;
+  gesture: ExtendedHologramGesture;
+  targetScreenX: number;
+  targetDepthZ: number;
+  triggerPalmRipple?: boolean;
+  caption: string;
+}
+
+/**
+ * Choreographed to the exact sentence timestamps & pauses of Daisy's uploaded voiceover MP3
+ * (~2m18s). Standing to the right of each explained panel/section, Daisy points directly at
+ * the live DOM element she is discussing while auto-scrolling smoothly through SOLVEX.
+ */
+const DAISY_AUDIO_TIMELINE: readonly DaisyTimelineCue[] = [
+  {
+    time: 0,
+    sectionId: 'home',
+    targetSelector: '[data-daisy-target="hero-panel"]',
+    aimXRatio: 0.72,
+    aimYRatio: 0.28,
+    title: 'Welcome — Daisy',
+    gesture: 'welcome',
+    targetScreenX: 0.78,
+    targetDepthZ: 0.18,
+    caption:
+      "Welcome. I'm Daisy, and I'd like to show you something a little different.",
+  },
+  {
+    time: 6.8,
+    sectionId: 'home',
+    targetSelector: '[data-daisy-target="hero-panel"]',
+    aimXRatio: 0.78,
+    aimYRatio: 0.34,
+    title: 'SOLVEX Engine',
+    gesture: 'pointLeft',
+    targetScreenX: 0.8,
+    targetDepthZ: 0.22,
+    caption:
+      "You're standing at the entrance to a new way of thinking about problems. This is SOLVEX — The Infinite Space Solution Engine.",
+  },
+  {
+    time: 15.5,
+    sectionId: 'singularity',
+    targetSelector: '[data-daisy-target="singularity-stages"]',
+    aimXRatio: 0.44,
+    aimYRatio: 0.38,
+    title: 'Challenging Problems',
+    gesture: 'pointLeft',
+    targetScreenX: 0.81,
+    targetDepthZ: 0.22,
+    caption:
+      "Here, problems aren't simply analyzed. They are systematically challenged, solutions are generated, and those solutions must prove themselves before they are allowed to move forward.",
+  },
+  {
+    time: 28.0,
+    sectionId: 'about',
+    targetSelector: '[data-daisy-target="about-intro"]',
+    aimXRatio: 0.82,
+    aimYRatio: 0.32,
+    title: 'Proof Before Purchase',
+    gesture: 'pointLeft',
+    targetScreenX: 0.8,
+    targetDepthZ: 0.24,
+    caption:
+      "Think about that for a moment. What if software didn't have to be purchased on promises? What if you could actually test a solution against your problem, examine the evidence, and know whether it works before you buy it?",
+  },
+  {
+    time: 42.2,
+    sectionId: 'about',
+    targetSelector: '[data-daisy-target="about-solvex-card"]',
+    aimXRatio: 0.55,
+    aimYRatio: 0.35,
+    title: 'Prove Before Power',
+    gesture: 'touchScreen',
+    targetScreenX: 0.78,
+    targetDepthZ: 0.44,
+    triggerPalmRipple: true,
+    caption: 'Proof before purchase. Prove before power.',
+  },
+  {
+    time: 50.0,
+    sectionId: 'technology',
+    targetSelector: '[data-daisy-target="technology-steps"]',
+    aimXRatio: 0.78,
+    aimYRatio: 0.26,
+    title: 'How SOLVEX Works',
+    gesture: 'pointLeft',
+    targetScreenX: 0.81,
+    targetDepthZ: 0.22,
+    caption:
+      "Come on. Let me show you how it works. Here's where SOLVEX becomes something truly different — you don't have to take our word for it or purchase software based on a sales presentation, a promise, or a list of features.",
+  },
+  {
+    time: 69.5,
+    sectionId: 'philosophy',
+    targetSelector: '[data-daisy-target="philosophy-principles"]',
+    aimXRatio: 0.48,
+    aimYRatio: 0.34,
+    title: 'Independent Verification',
+    gesture: 'pointLeft',
+    targetScreenX: 0.81,
+    targetDepthZ: 0.24,
+    caption:
+      'With SOLVEX, a solution has to earn its place — generated, tested against the problem it was designed to solve, and independently verified.',
+  },
+  {
+    time: 88.8,
+    sectionId: 'philosophy',
+    targetSelector: '[data-daisy-target="philosophy-distinctions"]',
+    aimXRatio: 0.46,
+    aimYRatio: 0.32,
+    title: 'Evidence Over Claims',
+    gesture: 'pointLeft',
+    targetScreenX: 0.81,
+    targetDepthZ: 0.26,
+    caption:
+      'Information is not evidence. Evidence is not proof. Capability is not authorization. Prove before power. Proof before purchase.',
+  },
+  {
+    time: 100.5,
+    sectionId: 'marketplace',
+    targetSelector: '[data-daisy-target="marketplace-catalog"]',
+    aimXRatio: 0.48,
+    aimYRatio: 0.34,
+    title: 'SOLVEX Marketplace',
+    gesture: 'pointLeft',
+    targetScreenX: 0.81,
+    targetDepthZ: 0.22,
+    caption:
+      "Once a solution meets the required standards, it can qualify to become available through the SOLVEX marketplace. If you don't see a solution listed yet, that isn't an empty promise — it means no solution has qualified for release. We would rather show you an empty marketplace than fill it with claims we cannot prove.",
+  },
+  {
+    time: 126.5,
+    sectionId: 'contact',
+    targetSelector: '#contact-heading',
+    aimXRatio: 0.65,
+    aimYRatio: 0.5,
+    title: 'Demonstrated Proof',
+    gesture: 'touchScreen',
+    targetScreenX: 0.76,
+    targetDepthZ: 0.46,
+    triggerPalmRipple: true,
+    caption:
+      "That's the difference. SOLVEX isn't asking you to believe that a solution works. It's building a process where the solution has to demonstrate that it does.",
+  },
 ];
 
-function answerFromSite(question: string) {
-  const q = question.toLowerCase();
-  if (/market|product|buy|purchase/.test(q)) return 'The marketplace is intentionally empty. Only solutions that pass testing, verification, and release approval will be listed.';
-  if (/proof|verify|evidence|receipt|test/.test(q)) return 'A proposed solution is not automatically proof. Evidence must be independently evaluated. This guide cannot create receipts or claim a completed run.';
-  if (/submit|problem|intake/.test(q)) return 'Use the Submit a Business Problem link on this page to open the protected SOLVEX terminal. This guide cannot submit or execute work.';
-  if (/daisy/.test(q)) return 'I’m Daisy, your guide on the SOLVEX site. The separate Daisy Haminja operating-system project isn’t connected to this walkthrough.';
-  return 'The short version is: SOLVEX starts with the problem, develops a solution, and has that solution independently checked. Any software generated from it still needs its own testing and authorization.';
+const TOUR_DURATION_SECONDS = 138.65;
+
+interface SolvexHolographicGuideProps {
+  activeSection: WalkthroughSectionId;
+  daisyConfig?: DaisyAdapterConfig;
 }
 
-function capsule(radius: number, length: number, material: THREE.Material) {
-  const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(radius, length, 6, 12), material);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
-}
+export function SolvexHolographicGuide({
+  activeSection: _activeSection,
+  daisyConfig: _daisyConfig,
+}: SolvexHolographicGuideProps) {
+  const canvasRef = useRef<HologramCanvasHandle | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const timeDataRef = useRef<Float32Array<ArrayBuffer> | null>(null);
 
-function makeHumanoid(scene: THREE.Scene) {
-  const cyan = new THREE.MeshPhysicalMaterial({ color: 0xf0d8c8, emissive: 0x087b91, emissiveIntensity: .45, metalness: .08, roughness: .34, transmission: .08, thickness: .45, transparent: true, opacity: .84, clearcoat: .35 });
-  const bright = new THREE.MeshStandardMaterial({ color: 0xf8e9e1, emissive: 0x35b9c9, emissiveIntensity: .75, metalness: .05, roughness: .28, transparent: true, opacity: .92 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x26364a, emissive: 0x075b70, emissiveIntensity: .35, metalness: .28, roughness: .34, transparent: true, opacity: .82 });
-  const human = new THREE.Group();
-  human.position.set(.95, 0, 0);
-  scene.add(human);
+  // Walkthrough auto-starts immediately when the webpage opens
+  const [walkthroughStatus, setWalkthroughStatus] = useState<
+    'playing' | 'paused' | 'completed'
+  >('playing');
+  const [cueIndex, setCueIndex] = useState(0);
+  const [isWalkingToSection, setIsWalkingToSection] = useState(false);
+  const [gestureOverride, setGestureOverride] =
+    useState<ExtendedHologramGesture>('welcome');
+  const [targetScreenX, setTargetScreenX] = useState(0.78);
+  const [targetDepthZ, setTargetDepthZ] = useState(0.18);
 
-  const torso = capsule(.29, .58, cyan); torso.position.set(0, 1.27, 0); torso.scale.set(1.05, 1.12, .7); human.add(torso);
-  const pelvis = capsule(.22, .18, dark); pelvis.position.set(0, .83, 0); pelvis.scale.set(1.2, .85, .8); human.add(pelvis);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(.075, .09, .18, 16), bright); neck.position.y = 1.72; human.add(neck);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(.205, 32, 24), cyan); head.position.set(0, 1.99, 0); head.scale.set(.83, 1.12, .85); head.castShadow = true; human.add(head);
-  const face = new THREE.Group(); face.position.set(0, 1.99, .17); human.add(face);
-  const eyeGeo = new THREE.SphereGeometry(.018, 12, 8);
-  for (const x of [-.072, .072]) { const eye = new THREE.Mesh(eyeGeo, bright); eye.position.set(x, .015, 0); face.add(eye); }
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(.23, .012, .018), bright); visor.position.set(0, -.035, .16); face.add(visor);
+  const [voiceNeedsUnlock, setVoiceNeedsUnlock] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [reducedMotion] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  });
 
-  const shoulderGeo = new THREE.SphereGeometry(.115, 18, 14);
-  const arms: THREE.Group[] = [];
-  for (const side of [-1, 1]) {
-    const shoulder = new THREE.Mesh(shoulderGeo, cyan); shoulder.position.set(side * .34, 1.57, 0); human.add(shoulder);
-    const arm = new THREE.Group(); arm.position.set(side * .36, 1.53, 0); human.add(arm);
-    const upper = capsule(.085, .36, cyan); upper.position.y = -.25; arm.add(upper);
-    const elbow = new THREE.Mesh(new THREE.SphereGeometry(.075, 16, 12), bright); elbow.position.y = -.49; arm.add(elbow);
-    const fore = capsule(.065, .34, cyan); fore.position.y = -.72; fore.rotation.z = -.05; arm.add(fore);
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(.075, 16, 12), bright); hand.position.set(0, -.96, .015); arm.add(hand);
-    for (let f = 0; f < 3; f++) { const finger = capsule(.018, .07, cyan); finger.position.set((f - 1) * .035, -1.04, .02); arm.add(finger); }
-    arms.push(arm);
-  }
+  const [captionText, setCaptionText] = useState(DAISY_AUDIO_TIMELINE[0].caption);
+  const [pointerNdc, setPointerNdc] = useState({ x: 0, y: 0 });
 
-  const legs: THREE.Group[] = [];
-  for (const side of [-1, 1]) {
-    const hip = new THREE.Group(); hip.position.set(side * .14, .82, 0); human.add(hip);
-    const thigh = capsule(.115, .48, cyan); thigh.position.y = -.34; hip.add(thigh);
-    const knee = new THREE.Mesh(new THREE.SphereGeometry(.09, 16, 12), bright); knee.position.y = -.64; hip.add(knee);
-    const shin = capsule(.085, .47, cyan); shin.position.y = -.96; hip.add(shin);
-    const foot = new THREE.Mesh(new THREE.CapsuleGeometry(.07, .19, 4, 10), dark); foot.rotation.x = Math.PI / 2; foot.position.set(0, -1.25, .08); hip.add(foot);
-    legs.push(hip);
-  }
+  // Refs for real-time audio-synced timeline, DOM target highlighting & 60fps imperative lip-sync loop
+  const lastCueAppliedRef = useRef(-1);
+  const activeTargetSelectorRef = useRef<string | null>(null);
+  const activeAimRatioRef = useRef<{ x: number; y: number }>({ x: 0.65, y: 0.35 });
+  const highlightedElRef = useRef<Element | null>(null);
+  const gestureOverrideRef = useRef<ExtendedHologramGesture>('welcome');
+  const isWalkingRef = useRef(false);
+  const virtualTimeRef = useRef(0);
+  const lastTickTimeRef = useRef(0);
+  const walkthroughStatusRef = useRef<'playing' | 'paused' | 'completed'>('playing');
+  const isAudioActuallyPlayingRef = useRef(false);
+  const isProgrammaticScrollRef = useRef(false);
+  const smoothScrollRafRef = useRef<number | null>(null);
 
-  const spine = new THREE.Mesh(new THREE.CylinderGeometry(.006, .006, .85, 8), bright); spine.position.set(0, 1.25, -.22); human.add(spine);
-  const floorRing = new THREE.Mesh(new THREE.RingGeometry(.34, .52, 64), new THREE.MeshBasicMaterial({ color: 0x39e7ff, transparent: true, opacity: .52, side: THREE.DoubleSide })); floorRing.rotation.x = -Math.PI / 2; floorRing.position.y = .015; human.add(floorRing);
-  const floorGlow = new THREE.Mesh(new THREE.CircleGeometry(.56, 48), new THREE.MeshBasicMaterial({ color: 0x08b8e0, transparent: true, opacity: .09, side: THREE.DoubleSide })); floorGlow.rotation.x = -Math.PI / 2; floorGlow.position.y = .008; human.add(floorGlow);
+  walkthroughStatusRef.current = walkthroughStatus;
+  gestureOverrideRef.current = gestureOverride;
+  isWalkingRef.current = isWalkingToSection;
 
-  const panel = new THREE.Group(); panel.position.set(1.15, 1.55, -.1); panel.rotation.y = -.22; human.add(panel);
-  const glass = new THREE.Mesh(new THREE.PlaneGeometry(.9, .68), new THREE.MeshPhysicalMaterial({ color: 0x58eaff, emissive: 0x087eaa, emissiveIntensity: .38, transparent: true, opacity: .13, roughness: .15, metalness: .2, side: THREE.DoubleSide })); panel.add(glass);
-  const frame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(.9, .68)), new THREE.LineBasicMaterial({ color: 0x8ff5ff, transparent: true, opacity: .72 })); panel.add(frame);
-  for (let i = 0; i < 3; i++) { const line = new THREE.Mesh(new THREE.PlaneGeometry(.62 - i * .08, .008), bright); line.position.set(-.02, .16 - i * .15, .012); panel.add(line); }
-  const ripple = new THREE.Mesh(new THREE.RingGeometry(.04, .055, 48), new THREE.MeshBasicMaterial({ color: 0xc7fbff, transparent: true, opacity: 0, side: THREE.DoubleSide })); ripple.position.set(.36, .05, .025); panel.add(ripple);
-
-  return { human, arms, legs, panel, ripple, cyan, bright, floorRing };
-}
-
-export function SolvexHolographicGuide() {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const rigRef = useRef<ReturnType<typeof makeHumanoid> | null>(null);
-  const [isOpen, setIsOpen] = useState(true);
-  const [tour, setTour] = useState(false);
-  const [paused, setPaused] = useState(false);
-  const [step, setStep] = useState(0);
-  const [voice, setVoice] = useState(true);
-  const [chat, setChat] = useState(false);
-  const [question, setQuestion] = useState('');
-  const [caption, setCaption] = useState('Hi, I’m Daisy. I can show you around, or you can ask me anything about what you’re seeing.');
-  const manualScroll = useRef(false);
-  const preferredVoice = useRef<SpeechSynthesisVoice | null>(null);
-
-  useEffect(() => {
-    if (!('speechSynthesis' in window)) return;
-    const chooseVoice = () => {
-      const voices = window.speechSynthesis.getVoices();
-      const english = voices.filter(v => /^en(-|_)/i.test(v.lang));
-      const preferred = /samantha|ava|jenny|aria|zira|sara|female|google.*(us|english)|microsoft.*(jenny|aria)/i;
-      preferredVoice.current = english.find(v => preferred.test(v.name))
-        || english.find(v => /natural|neural|enhanced/i.test(v.name))
-        || english[0]
-        || null;
-    };
-    chooseVoice();
-    window.speechSynthesis.addEventListener('voiceschanged', chooseVoice);
-    return () => window.speechSynthesis.removeEventListener('voiceschanged', chooseVoice);
+  const setHighlightedElement = useCallback((selector: string | null) => {
+    if (highlightedElRef.current) {
+      highlightedElRef.current.removeAttribute('data-daisy-highlighted');
+      highlightedElRef.current = null;
+    }
+    if (!selector) return;
+    const el = document.querySelector(selector);
+    if (el) {
+      el.setAttribute('data-daisy-highlighted', 'true');
+      highlightedElRef.current = el;
+    }
   }, []);
 
+  const currentCue =
+    DAISY_AUDIO_TIMELINE[cueIndex] ?? DAISY_AUDIO_TIMELINE[0];
+
+  const ensureAudioAnalyser = useCallback((audioEl: HTMLAudioElement) => {
+    if (audioCtxRef.current && analyserRef.current) {
+      if (audioCtxRef.current.state === 'suspended') {
+        void audioCtxRef.current.resume().catch(() => {});
+      }
+      return;
+    }
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const source = ctx.createMediaElementSource(audioEl);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      analyser.smoothingTimeConstant = 0.32;
+      source.connect(analyser);
+      analyser.connect(ctx.destination);
+      audioCtxRef.current = ctx;
+      analyserRef.current = analyser;
+      timeDataRef.current = new Float32Array(new ArrayBuffer(analyser.fftSize * 4));
+    } catch {
+      // Fallback gracefully — audio still plays cleanly even if Web Audio analyser isn't allowed
+    }
+  }, []);
+
+  const smoothScrollToSection = useCallback(
+    (
+      sectionId: WalkthroughSectionId,
+      onArrived?: () => void,
+      targetSelector?: string
+    ) => {
+      if (smoothScrollRafRef.current !== null) {
+        window.cancelAnimationFrame(smoothScrollRafRef.current);
+        smoothScrollRafRef.current = null;
+      }
+
+      const target =
+        (targetSelector ? document.querySelector(targetSelector) : null) ||
+        document.getElementById(sectionId);
+      if (!target) {
+        onArrived?.();
+        return;
+      }
+
+      const startY = window.scrollY;
+      const rect = target.getBoundingClientRect();
+      // Place the explained element right in the upper-middle sweet spot matching Daisy's pointing height
+      const desiredOffset = targetSelector ? 112 : 76;
+      const targetY = Math.max(0, startY + rect.top - desiredOffset);
+      const distance = targetY - startY;
+
+      if (reducedMotion || Math.abs(distance) < 34) {
+        if (Math.abs(distance) >= 6) {
+          window.scrollTo({ top: targetY, behavior: 'auto' });
+        }
+        onArrived?.();
+        return;
+      }
+
+      isProgrammaticScrollRef.current = true;
+      setIsWalkingToSection(true);
+      const duration = Math.min(Math.max(Math.abs(distance) * 1.15, 1100), 2200);
+      const startTime = performance.now();
+
+      const step = (now: number) => {
+        if (!isProgrammaticScrollRef.current) {
+          setIsWalkingToSection(false);
+          return;
+        }
+        const progress = Math.min((now - startTime) / duration, 1);
+        const eased =
+          progress < 0.5
+            ? 4 * progress * progress * progress
+            : 1 - Math.pow(-2 * progress + 2, 3) / 2;
+
+        window.scrollTo(0, startY + distance * eased);
+
+        if (progress < 1) {
+          smoothScrollRafRef.current = window.requestAnimationFrame(step);
+        } else {
+          isProgrammaticScrollRef.current = false;
+          smoothScrollRafRef.current = null;
+          setIsWalkingToSection(false);
+          onArrived?.();
+        }
+      };
+
+      smoothScrollRafRef.current = window.requestAnimationFrame(step);
+    },
+    [reducedMotion]
+  );
+
+  const applyCue = useCallback(
+    (idx: number) => {
+      const cue = DAISY_AUDIO_TIMELINE[idx];
+      if (!cue) return;
+      lastCueAppliedRef.current = idx;
+      activeTargetSelectorRef.current = cue.targetSelector ?? `#${cue.sectionId}`;
+      activeAimRatioRef.current = {
+        x: cue.aimXRatio ?? 0.62,
+        y: cue.aimYRatio ?? 0.34,
+      };
+      setCueIndex(idx);
+      setCaptionText(cue.caption);
+      setTargetScreenX(cue.targetScreenX);
+      setTargetDepthZ(cue.targetDepthZ);
+      setGestureOverride(cue.gesture);
+
+      // Highlight the live DOM element Daisy is explaining when pointing or touching
+      if (cue.gesture === 'pointLeft' || cue.gesture === 'touchScreen') {
+        setHighlightedElement(cue.targetSelector ?? null);
+      } else {
+        setHighlightedElement(null);
+      }
+
+      smoothScrollToSection(
+        cue.sectionId,
+        () => {
+          if (cue.triggerPalmRipple && walkthroughStatusRef.current === 'playing') {
+            window.setTimeout(() => {
+              if (walkthroughStatusRef.current === 'playing') {
+                canvasRef.current?.triggerTouchRipple();
+              }
+            }, 420);
+          }
+        },
+        cue.targetSelector
+      );
+    },
+    [setHighlightedElement, smoothScrollToSection]
+  );
+
+  const attemptPlayDaisyAudio = useCallback(
+    async (seekTime?: number) => {
+      const audio = audioRef.current;
+      if (!audio) return;
+
+      if (typeof seekTime === 'number' && Number.isFinite(seekTime)) {
+        try {
+          audio.currentTime = Math.max(0, Math.min(seekTime, TOUR_DURATION_SECONDS - 1));
+        } catch {
+          // ignore seek before metadata ready
+        }
+      }
+
+      audio.muted = false;
+      ensureAudioAnalyser(audio);
+
+      try {
+        await audio.play();
+        isAudioActuallyPlayingRef.current = true;
+        setVoiceNeedsUnlock(false);
+        setIsSpeaking(true);
+      } catch {
+        // Browser autoplay policy requires first user gesture; keep visual tour playing smoothly
+        isAudioActuallyPlayingRef.current = false;
+        setVoiceNeedsUnlock(true);
+        setIsSpeaking(true);
+      }
+    },
+    [ensureAudioAnalyser]
+  );
+
+  // Initialize Daisy's real MP3 voice element & auto-play on mount
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(34, 1, .1, 100);
-    camera.position.set(.45, 1.42, 5.3);
-    camera.lookAt(.45, 1.05, 0);
-    const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35));
-    renderer.setClearColor(0x000000, 0);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.2;
-    scene.add(new THREE.HemisphereLight(0xc9faff, 0x031a2b, 1.5));
-    const key = new THREE.DirectionalLight(0xb9faff, 2.2); key.position.set(-3, 5, 5); scene.add(key);
-    const rim = new THREE.PointLight(0x00cfff, 32, 9); rim.position.set(2, 2.5, -1); scene.add(rim);
-    const fill = new THREE.PointLight(0x168bff, 16, 8); fill.position.set(-3, 1, 2); scene.add(fill);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshBasicMaterial({ color: 0x020b14, transparent: true, opacity: .02 })); floor.rotation.x = -Math.PI / 2; floor.position.y = -.01; scene.add(floor);
-    // Procedural hologram remains as a resilient fallback while the textured character loads.
-    const rig = makeHumanoid(scene); rigRef.current = rig;
-    const gltfLoader = new GLTFLoader();
-    let disposed = false;
-    let loadedHuman: THREE.Group | null = null;
-    let mixer: THREE.AnimationMixer | null = null;
-    let idleAction: THREE.AnimationAction | null = null;
-    let walkAction: THREE.AnimationAction | null = null;
-    let activeAction: THREE.AnimationAction | null = null;
-    const hologramMaterials: THREE.Material[] = [];
-    let rightArmBone: THREE.Bone | null = null;
-    let headBone: THREE.Bone | null = null;
-    let rightArmBase = new THREE.Euler();
-    let headBase = new THREE.Euler();
-    gltfLoader.load(
-      '/models/solvex-guide.glb',
-      (gltf) => {
-        if (disposed) return;
-        loadedHuman = gltf.scene;
-        const bounds = new THREE.Box3().setFromObject(loadedHuman);
-        const height = Math.max(.01, bounds.max.y - bounds.min.y);
-        loadedHuman.scale.setScalar(1.78 / height);
-        const scaledBounds = new THREE.Box3().setFromObject(loadedHuman);
-        loadedHuman.position.set(.95, -scaledBounds.min.y, 0);
-        loadedHuman.rotation.y = 0;
-        loadedHuman.traverse((object) => {
-          if (!(object instanceof THREE.Mesh)) return;
-          object.castShadow = true;
-          object.receiveShadow = true;
-          const applyHologram = (source: THREE.Material) => {
-            const material = source.clone() as THREE.MeshStandardMaterial;
-            if ('emissive' in material) {
-              material.emissive = new THREE.Color(0x0b7180);
-              material.emissiveIntensity = .16;
-            }
-            // Keep original skin, hair and fabric colors. Holographic light is an additive edge treatment.
-            material.transparent = true;
-            material.opacity = .84;
-            material.depthWrite = false;
-            material.onBeforeCompile = (shader) => {
-              shader.uniforms.daisyTime = { value: 0 };
-              material.userData.daisyTimeUniform = shader.uniforms.daisyTime;
-              const hologramFragment = [
-                'float daisyFresnel = pow(1.0 - max(dot(normalize(normal), normalize(-vViewPosition)), 0.0), 2.35);',
-                'float daisyScan = 0.5 + 0.5 * sin((gl_FragCoord.y + daisyTime * 18.0) * 0.72);',
-                'outgoingLight += vec3(0.012, 0.105, 0.135) * daisyFresnel;',
-                'outgoingLight += vec3(0.0, 0.008, 0.012) * daisyScan;',
-                '#include <output_fragment>'
-              ].join('\n');
-              shader.fragmentShader = shader.fragmentShader.replace('#include <output_fragment>', hologramFragment);
-            };
-            material.customProgramCacheKey = () => 'daisy-hologram-v2';
-            hologramMaterials.push(material);
-            return material;
-          };
-          object.material = Array.isArray(object.material)
-            ? object.material.map(applyHologram)
-            : applyHologram(object.material);
-        });
-        loadedHuman.traverse((object) => {
-          if (!(object instanceof THREE.Bone)) return;
-          const normalizedName = object.name.replace(/[^a-z0-9]/gi, '').toLowerCase();
-          if (!rightArmBone && /rightarm|armright|upperarmr|mixamorigrightarm/.test(normalizedName)) {
-            rightArmBone = object;
-            rightArmBase = object.rotation.clone();
-          }
-          if (!headBone && /^(head|mixamorighead)$/.test(normalizedName)) {
-            headBone = object;
-            headBase = object.rotation.clone();
-          }
-        });
-        scene.add(loadedHuman);
-        // Keep only the floating glass panel and floor ring from the procedural fallback.
-        rig.human.children.forEach((child) => {
-          if (child !== rig.panel && child !== rig.floorRing) child.visible = false;
-        });
-        mixer = new THREE.AnimationMixer(loadedHuman);
-        const idleClip = gltf.animations.find((clip) => /idle|stand/i.test(clip.name));
-        const walkClip = gltf.animations.find((clip) => /walk/i.test(clip.name));
-        if (idleClip) idleAction = mixer.clipAction(idleClip);
-        if (walkClip) walkAction = mixer.clipAction(walkClip);
-        activeAction = idleAction || walkAction;
-        activeAction?.play();
-      },
-      undefined,
-      () => {
-        // Keep the built-in 3D figure visible if the external asset cannot be reached.
-        if (loadedHuman) scene.remove(loadedHuman);
-        loadedHuman = null;
-      }
-    );
-    let pointerX = 0, pointerY = 0, scrollDepth = 0;
-    const onPointerMove = (event: PointerEvent) => {
-      pointerX = (event.clientX / Math.max(1, window.innerWidth) - .5) * 2;
-      pointerY = (event.clientY / Math.max(1, window.innerHeight) - .5) * 2;
-    };
-    const onScroll = () => { scrollDepth = window.scrollY || 0; };
-    window.addEventListener('pointermove', onPointerMove, { passive: true });
-    window.addEventListener('scroll', onScroll, { passive: true });
-    onScroll();
-    const clock = new THREE.Clock();
-    let frame = 0;
-    const resize = () => { const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); };
-    const observer = new ResizeObserver(resize); observer.observe(canvas); resize();
-    const animate = () => {
-      frame = requestAnimationFrame(animate);
-      const delta = clock.getDelta();
-      const t = clock.elapsedTime;
-      const walking = tour && !paused && TOUR[step]?.pose === 'walk';
-      const touching = tour && !paused && TOUR[step]?.pose === 'touch';
-      const talking = tour && !paused && TOUR[step]?.pose !== 'walk';
-      const desiredAction = walking ? (walkAction || idleAction) : (idleAction || walkAction);
-      if (desiredAction && desiredAction !== activeAction) {
-        activeAction?.fadeOut(.22);
-        desiredAction.reset().fadeIn(.22).play();
-        activeAction = desiredAction;
-      }
-      mixer?.update(delta);
-      hologramMaterials.forEach((material) => {
-        const uniform = material.userData.daisyTimeUniform;
-        if (uniform) uniform.value = t;
+    const audio = new Audio(DAISY_VOICE_MP3_URL);
+    audio.preload = 'auto';
+    audio.crossOrigin = 'anonymous';
+    audioRef.current = audio;
+
+    const handleEnded = () => {
+      isAudioActuallyPlayingRef.current = false;
+      setIsSpeaking(false);
+      setHighlightedElement(null);
+      canvasRef.current?.setVocalFeatures({
+        jawOpen: 0,
+        lipWidth: 0.45,
+        vocalEnergy: 0,
       });
-      if (rightArmBone) {
-        rightArmBone.rotation.z = rightArmBase.z + (touching ? -.62 : talking ? -.08 + .045 * Math.sin(t * 2.4) : .018 * Math.sin(t));
-        rightArmBone.rotation.x = rightArmBase.x + (touching ? -.2 : .015 * Math.sin(t * .8));
-      }
-      if (headBone) {
-        headBone.rotation.y = headBase.y + .055 * Math.sin(t * .48) + pointerX * .06;
-        headBone.rotation.x = headBase.x + .025 * Math.sin(t * .7);
-      }
-      rig.human.position.y = .025 * Math.sin(t * 2.1);
-      rig.human.rotation.y = -.08 + .035 * Math.sin(t * .5);
-      rig.human.position.x = .95 + (walking ? .08 * Math.sin(t * 3) : 0);
-      if (loadedHuman) {
-        loadedHuman.position.x = .95 + (walking ? .08 * Math.sin(t * 3) : 0);
-        loadedHuman.rotation.y = -.08 + .035 * Math.sin(t * .5) + pointerX * .075;
-        loadedHuman.position.y = .018 * Math.sin(t * 1.6);
-        camera.position.x += ((.45 + pointerX * .13) - camera.position.x) * .035;
-        camera.position.y += ((1.42 - pointerY * .075 - Math.min(scrollDepth, 8000) * .000012) - camera.position.y) * .025;
-        camera.lookAt(.45 + pointerX * .035, 1.05 - pointerY * .025, 0);
-      }
-      rig.legs[0].rotation.x = walking ? Math.sin(t * 5) * .48 : .025 * Math.sin(t * 1.2);
-      rig.legs[1].rotation.x = walking ? -Math.sin(t * 5) * .48 : -.025 * Math.sin(t * 1.2);
-      rig.arms[0].rotation.z = walking ? -.22 + Math.sin(t * 5) * .2 : .05;
-      rig.arms[1].rotation.z = touching ? 1.08 : walking ? .2 - Math.sin(t * 5) * .18 : -.04;
-      rig.arms[1].rotation.x = touching ? -.3 : 0;
-      rig.panel.position.x = touching ? 1.04 : 1.15;
-      rig.ripple.scale.setScalar(touching ? 1 + ((t * .9) % 1.2) : .01);
-      (rig.ripple.material as THREE.MeshBasicMaterial).opacity = touching ? Math.max(0, .8 - ((t * .9) % 1.2) / 1.2) : 0;
-      rig.floorRing.scale.setScalar(1 + .035 * Math.sin(t * 2));
-      renderer.render(scene, camera);
+      setWalkthroughStatus('completed');
+      setGestureOverride('welcome');
     };
-    animate();
-    return () => { disposed = true; window.removeEventListener('pointermove', onPointerMove); window.removeEventListener('scroll', onScroll); mixer?.stopAllAction(); cancelAnimationFrame(frame); observer.disconnect(); renderer.dispose(); scene.traverse(o => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); const m = o.material; if (Array.isArray(m)) m.forEach(v => v.dispose()); else m.dispose(); } }); rigRef.current = null; };
-  }, [tour, paused, step]);
 
-  const speak = (line: string) => {
-    if (!voice || !('speechSynthesis' in window)) return;
-    const synth = window.speechSynthesis; synth.cancel();
-    const utterance = new SpeechSynthesisUtterance(line);
-    utterance.voice = preferredVoice.current || null;
-    utterance.rate = 0.96; utterance.pitch = 1.02; utterance.volume = 0.96;
-    synth.speak(utterance);
-  };
-  const stop = () => { setTour(false); setPaused(false); if ('speechSynthesis' in window) window.speechSynthesis.cancel(); };
-  const start = () => { setIsOpen(true); if (step >= TOUR.length - 1) setStep(0); setPaused(false); setTour(true); };
+    const handlePause = () => {
+      isAudioActuallyPlayingRef.current = false;
+      if (walkthroughStatusRef.current !== 'playing') {
+        setIsSpeaking(false);
+      }
+    };
 
+    const handlePlay = () => {
+      isAudioActuallyPlayingRef.current = true;
+      setVoiceNeedsUnlock(false);
+      setIsSpeaking(true);
+      if (audioCtxRef.current?.state === 'suspended') {
+        void audioCtxRef.current.resume().catch(() => {});
+      }
+    };
+
+    audio.addEventListener('ended', handleEnded);
+    audio.addEventListener('pause', handlePause);
+    audio.addEventListener('play', handlePlay);
+
+    // Start tour & Daisy's real voice immediately when the webpage opens
+    applyCue(0);
+    const startTimer = window.setTimeout(() => {
+      void attemptPlayDaisyAudio(0);
+    }, 350);
+
+    return () => {
+      window.clearTimeout(startTimer);
+      audio.removeEventListener('ended', handleEnded);
+      audio.removeEventListener('pause', handlePause);
+      audio.removeEventListener('play', handlePlay);
+      audio.pause();
+      audioRef.current = null;
+      if (audioCtxRef.current) {
+        void audioCtxRef.current.close().catch(() => {});
+        audioCtxRef.current = null;
+      }
+      if (smoothScrollRafRef.current !== null) {
+        window.cancelAnimationFrame(smoothScrollRafRef.current);
+      }
+      setHighlightedElement(null);
+    };
+  }, [applyCue, attemptPlayDaisyAudio, setHighlightedElement]);
+
+  // 60fps Audio-Synced Timeline + Exact 25fps Viseme Track + Live DOM Pointing Loop
   useEffect(() => {
-    if (!tour || paused) return;
-    const item = TOUR[step];
-    if (!item) { stop(); return; }
-    setCaption(item.line);
-    const target = document.getElementById(item.id);
-    if (target) { manualScroll.current = true; target.scrollIntoView({ behavior: 'smooth', block: 'start' }); window.setTimeout(() => { manualScroll.current = false; }, 1600); }
-    speak(item.line);
-    const timer = window.setTimeout(() => { if (step >= TOUR.length - 1) stop(); else setStep(v => v + 1); }, Math.max(7200, item.line.length * 66));
-    return () => { window.clearTimeout(timer); if ('speechSynthesis' in window) window.speechSynthesis.cancel(); };
-  }, [tour, paused, step, voice]);
+    let rafId = 0;
 
+    const loop = (now: number) => {
+      const dt =
+        lastTickTimeRef.current === 0
+          ? 0.016
+          : Math.min((now - lastTickTimeRef.current) / 1000, 0.1);
+      lastTickTimeRef.current = now;
+
+      const audio = audioRef.current;
+      let pushedRealFormants = false;
+
+      if (walkthroughStatusRef.current === 'playing') {
+        let currentT = virtualTimeRef.current;
+
+        if (audio && isAudioActuallyPlayingRef.current && !audio.paused) {
+          currentT = audio.currentTime;
+          virtualTimeRef.current = currentT;
+
+          // Primary: exact 25fps millisecond-locked viseme track extracted directly from Daisy's MP3
+          const tracked = sampleDaisyLipSync(currentT);
+
+          let jawOpen = tracked.jawOpen;
+          const lipWidth = tracked.lipWidth;
+          let vocalEnergy = tracked.vocalEnergy;
+
+          const analyser = analyserRef.current;
+          const timeData = timeDataRef.current;
+          if (analyser && timeData && audioCtxRef.current?.state === 'running') {
+            analyser.getFloatTimeDomainData(timeData);
+            let sumSq = 0;
+            for (let i = 0; i < timeData.length; i++) {
+              const s = timeData[i];
+              sumSq += s * s;
+            }
+            const rms = Math.sqrt(sumSq / timeData.length);
+            if (rms > 0.004) {
+              const liveEnv = Math.min(
+                1,
+                Math.pow(Math.max(0, (rms - 0.013) / 0.175), 0.78)
+              );
+              jawOpen = tracked.jawOpen * 0.72 + liveEnv * 0.28;
+              vocalEnergy = Math.max(tracked.vocalEnergy, liveEnv);
+            }
+          }
+
+          canvasRef.current?.setVocalFeatures({
+            jawOpen,
+            lipWidth,
+            vocalEnergy,
+          });
+          pushedRealFormants = true;
+        } else {
+          // Visual auto-tour continues while waiting for autoplay tap
+          currentT += dt;
+          virtualTimeRef.current = currentT;
+          if (currentT >= TOUR_DURATION_SECONDS) {
+            setWalkthroughStatus('completed');
+            setIsSpeaking(false);
+            setHighlightedElement(null);
+            setGestureOverride('welcome');
+          }
+        }
+
+        // Find active cue matching current timestamp
+        let targetCueIdx = 0;
+        for (let i = DAISY_AUDIO_TIMELINE.length - 1; i >= 0; i--) {
+          if (currentT >= DAISY_AUDIO_TIMELINE[i].time) {
+            targetCueIdx = i;
+            break;
+          }
+        }
+        if (targetCueIdx !== lastCueAppliedRef.current) {
+          applyCue(targetCueIdx);
+        }
+      }
+
+      if (!pushedRealFormants) {
+        // Silent, paused, or waiting for audio unlock -> keep lips naturally closed
+        canvasRef.current?.setVocalFeatures({
+          jawOpen: 0,
+          lipWidth: 0.45,
+          vocalEnergy: 0,
+        });
+      }
+
+      // Track live viewport UV of the exact DOM element Daisy is pointing at (updates smoothly even while scrolling)
+      const shouldPointAtDom =
+        walkthroughStatusRef.current === 'playing' &&
+        gestureOverrideRef.current === 'pointLeft' &&
+        !isWalkingRef.current &&
+        Boolean(activeTargetSelectorRef.current);
+
+      if (shouldPointAtDom && activeTargetSelectorRef.current) {
+        const el = document.querySelector(activeTargetSelectorRef.current);
+        if (el) {
+          const rect = el.getBoundingClientRect();
+          const vw = Math.max(window.innerWidth, 1);
+          const vh = Math.max(window.innerHeight, 1);
+          const isOnScreen = rect.bottom > 40 && rect.top < vh - 40;
+          if (isOnScreen) {
+            const aimX = rect.left + rect.width * activeAimRatioRef.current.x;
+            const aimY = rect.top + Math.min(rect.height * activeAimRatioRef.current.y, 240);
+            const clampedY = Math.max(72, Math.min(vh - 96, aimY));
+            const clampedX = Math.max(36, Math.min(vw * 0.68, aimX));
+            canvasRef.current?.setPointTarget({
+              screenU: clampedX / vw,
+              screenV: 1 - clampedY / vh,
+              active: true,
+            });
+          } else {
+            canvasRef.current?.setPointTarget({
+              screenU: 0.42,
+              screenV: 0.56,
+              active: false,
+            });
+          }
+        }
+      } else {
+        canvasRef.current?.setPointTarget({
+          screenU: 0.42,
+          screenV: 0.56,
+          active: false,
+        });
+      }
+
+      rafId = window.requestAnimationFrame(loop);
+    };
+
+    rafId = window.requestAnimationFrame(loop);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [applyCue, setHighlightedElement]);
+
+  // Direct Tap-on-Daisy to Stop/Resume (ZERO visible buttons!) + Tap Anywhere Else to Look & Unlock Audio
   useEffect(() => {
-    const interrupt = (event: Event) => { const target = event.target as HTMLElement | null; if (!tour || manualScroll.current || target?.closest?.('[data-guide-ui]')) return; stop(); setCaption('Walkthrough paused. Explore freely, ask a question, or resume when you are ready.'); };
-    window.addEventListener('wheel', interrupt, { passive: true }); window.addEventListener('touchstart', interrupt, { passive: true });
-    return () => { window.removeEventListener('wheel', interrupt); window.removeEventListener('touchstart', interrupt); };
-  }, [tour]);
+    const onPointerDown = (e: PointerEvent) => {
+      const targetEl = e.target as HTMLElement | null;
+      // Never intercept clicks on real page links, buttons, forms, tabs, or dialogs
+      if (
+        targetEl?.closest(
+          'a, button, input, textarea, select, label, [role="tab"], [role="dialog"]'
+        )
+      ) {
+        return;
+      }
 
-  useEffect(() => () => { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); }, []);
-  const ask = (event: FormEvent) => { event.preventDefault(); const q = question.trim(); if (!q) return; stop(); const a = answerFromSite(q); setCaption(a); setQuestion(''); setChat(true); speak(a); };
+      const vw = Math.max(window.innerWidth, 1);
+      const vh = Math.max(window.innerHeight, 1);
+      const u = e.clientX / vw;
+      const v = 1 - e.clientY / vh;
 
-  if (!isOpen) return <button className="fixed bottom-5 right-5 z-[80] rounded-full border border-cyan-300/60 bg-slate-950/90 px-5 py-3 text-xs font-semibold tracking-widest text-cyan-100 shadow-[0_0_28px_#22d3ee44]" onClick={() => setIsOpen(true)}>✧ MEET DAISY</button>;
+      // Tap directly on Daisy -> stop/pause her (or tap her again to resume/replay)
+      if (canvasRef.current?.hitTestAvatar(u, v)) {
+        const audio = audioRef.current;
+        if (walkthroughStatusRef.current === 'playing') {
+          audio?.pause();
+          isProgrammaticScrollRef.current = false;
+          setIsWalkingToSection(false);
+          setIsSpeaking(false);
+          setHighlightedElement(null);
+          setWalkthroughStatus('paused');
+          walkthroughStatusRef.current = 'paused';
+          setGestureOverride('welcome');
+          canvasRef.current.setVocalFeatures({
+            jawOpen: 0,
+            lipWidth: 0.45,
+            vocalEnergy: 0,
+          });
+          canvasRef.current.triggerTouchRipple({ u, v });
+        } else if (walkthroughStatusRef.current === 'paused') {
+          setWalkthroughStatus('playing');
+          walkthroughStatusRef.current = 'playing';
+          const activeCue = DAISY_AUDIO_TIMELINE[Math.max(0, lastCueAppliedRef.current)];
+          if (
+            activeCue &&
+            (activeCue.gesture === 'pointLeft' || activeCue.gesture === 'touchScreen')
+          ) {
+            setGestureOverride(activeCue.gesture);
+            setHighlightedElement(activeCue.targetSelector ?? null);
+          }
+          void attemptPlayDaisyAudio(virtualTimeRef.current);
+          canvasRef.current.triggerTouchRipple({ u, v });
+        } else {
+          // Completed -> tap Daisy to replay smoothly from the beginning
+          virtualTimeRef.current = 0;
+          lastCueAppliedRef.current = -1;
+          setWalkthroughStatus('playing');
+          walkthroughStatusRef.current = 'playing';
+          applyCue(0);
+          void attemptPlayDaisyAudio(0);
+          canvasRef.current.triggerTouchRipple({ u, v });
+        }
+        return;
+      }
 
-  return <div className="fixed inset-0 z-[65] pointer-events-none" data-guide-ui>
-    <style>{`
-      .solvex-3d-stage{position:absolute;right:clamp(0px,5vw,76px);top:7vh;width:clamp(260px,39vw,520px);height:82vh;pointer-events:none;filter:drop-shadow(0 0 28px #22d3ee40) drop-shadow(0 0 7px #b7f7ff22);animation:solvex-3d-arrive 1.7s cubic-bezier(.2,.8,.2,1) both}
-      .solvex-3d-stage canvas{width:100%;height:100%;display:block}
-      .solvex-3d-caption{position:absolute;left:clamp(12px,4vw,62px);bottom:clamp(12px,4vh,42px);width:min(520px,calc(100vw - 24px));pointer-events:auto;padding:15px 18px;border-left:2px solid #67e8f9;background:linear-gradient(90deg,#020c16ed,#020c1680,transparent);backdrop-filter:blur(6px);color:#e8fbff}
-      .solvex-3d-kicker{font:10px ui-monospace,monospace;letter-spacing:.2em;color:#67e8f9}.solvex-3d-line{font-size:clamp(12px,1.25vw,16px);line-height:1.6;margin-top:7px}
-      .solvex-3d-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:11px}.solvex-3d-actions button{pointer-events:auto;border:1px solid #67e8f966;background:#03101de8;color:#dffcff;border-radius:999px;padding:8px 11px;font-size:10px;cursor:pointer}.solvex-3d-actions button:hover{border-color:#a5f3fc;box-shadow:0 0 14px #22d3ee44}
-      .solvex-3d-chat{display:flex;gap:7px;margin-top:9px}.solvex-3d-chat input{min-width:0;flex:1;background:#020617ed;border:1px solid #67e8f966;border-radius:8px;padding:9px;color:white;font-size:12px}
-      @keyframes solvex-3d-arrive{from{opacity:0;transform:translateX(90px) scale(.9)}to{opacity:1;transform:translateX(0) scale(1)}}
-      @media(max-width:700px){.solvex-3d-stage{right:-42px;top:3vh;width:clamp(235px,76vw,330px);height:58vh;opacity:.96}.solvex-3d-caption{left:9px;bottom:9px;width:calc(100vw - 18px);padding:11px 12px;background:#020c16ed}.solvex-3d-line{font-size:12px;max-width:45ch}}
-      @media(prefers-reduced-motion:reduce){.solvex-3d-stage{animation:none}}
-    `}</style>
-    <div className="solvex-3d-stage" aria-label="Daisy, the interactive three-dimensional female SOLVEX holographic guide"><canvas ref={canvasRef}/></div>
-    <section className="solvex-3d-caption" aria-label="SOLVEX holographic guide" aria-live="polite">
-      <div className="solvex-3d-kicker">SOLVEX // {tour ? TOUR[step]?.label : 'INFINITE SPACE SOLUTION ENGINE'}</div>
-      <div className="solvex-3d-line">{caption}</div>
-      <div style={{fontSize:9,opacity:.55,marginTop:5}}>DAISY · LIVE HOLOGRAPHIC PRESENCE</div>
-      <div className="solvex-3d-actions">
-        {!tour ? <button onClick={start}><Play size={12} style={{display:'inline'}}/> {step ? 'RESUME WALKTHROUGH' : 'BEGIN WALKTHROUGH'}</button> : <>
-          <button onClick={() => { setPaused(v => !v); if ('speechSynthesis' in window) paused ? window.speechSynthesis.resume() : window.speechSynthesis.pause(); }}>{paused ? <Play size={12} style={{display:'inline'}}/> : <Pause size={12} style={{display:'inline'}}/>} {paused ? 'RESUME' : 'PAUSE'}</button>
-          <button onClick={() => { setStep(0); setPaused(false); }}><RotateCcw size={12} style={{display:'inline'}}/> RESTART</button>
-        </>}
-        <button onClick={() => { setVoice(v => !v); if ('speechSynthesis' in window) window.speechSynthesis.cancel(); }}>{voice ? <Volume2 size={12} style={{display:'inline'}}/> : <VolumeX size={12} style={{display:'inline'}}/>} VOICE</button>
-        <button onClick={() => { stop(); setChat(v => !v); }}><MessageCircle size={12} style={{display:'inline'}}/> ASK</button>
-        <button aria-label="Close guide" onClick={() => { stop(); setIsOpen(false); }}><X size={13} style={{display:'inline'}}/></button>
-      </div>
-      {chat && <form className="solvex-3d-chat" onSubmit={ask}><input value={question} onChange={e => setQuestion(e.target.value)} placeholder="Ask me about SOLVEX…" aria-label="Ask the guide"/><button type="submit" aria-label="Send question"><Send size={14}/></button></form>}
-    </section>
-  </div>;
+      // Tapped anywhere else on screen -> unlock Daisy's MP3 audio if needed & make her look where you tapped
+      if (
+        walkthroughStatusRef.current === 'playing' &&
+        !isAudioActuallyPlayingRef.current
+      ) {
+        void attemptPlayDaisyAudio(virtualTimeRef.current);
+      }
+
+      canvasRef.current?.lookAtScreenTap(u, v);
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      const nx = (e.clientX / Math.max(window.innerWidth, 1)) * 2 - 1;
+      const ny = (e.clientY / Math.max(window.innerHeight, 1)) * 2 - 1;
+      setPointerNdc({ x: nx, y: ny });
+    };
+
+    window.addEventListener('pointerdown', onPointerDown, { passive: true });
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+    };
+  }, [applyCue, attemptPlayDaisyAudio, setHighlightedElement]);
+
+  // Pause programmatic auto-scroll gracefully if user manually scrolls (3D engine reads window.scrollY at 60fps for 1:1 walking)
+  useEffect(() => {
+    const onManualScrollIntent = () => {
+      if (walkthroughStatusRef.current === 'playing' && !isProgrammaticScrollRef.current) {
+        isProgrammaticScrollRef.current = false;
+        setIsWalkingToSection(false);
+      }
+    };
+
+    window.addEventListener('wheel', onManualScrollIntent, { passive: true });
+    window.addEventListener('touchmove', onManualScrollIntent, { passive: true });
+    return () => {
+      window.removeEventListener('wheel', onManualScrollIntent);
+      window.removeEventListener('touchmove', onManualScrollIntent);
+    };
+  }, []);
+
+  return (
+    <>
+      {/* Full-Viewport Frameless Translucent Animated Hologram Daisy — Tap Her Directly to Stop/Resume */}
+      <HologramCanvas
+        ref={canvasRef}
+        state={{
+          gesture: isWalkingToSection ? 'walk' : gestureOverride,
+          isSpeaking,
+          isWalking: isWalkingToSection,
+          targetScreenX,
+          targetDepthZ,
+          reducedMotion,
+          pointerNdcX: pointerNdc.x,
+          pointerNdcY: pointerNdc.y,
+        }}
+        ecoMode={false}
+      />
+
+      {/* Frameless Cinema Subtitle Line at Bottom-Center (Visible Only While Playing; Zero Buttons or Bars) */}
+      {walkthroughStatus === 'playing' && (
+        <div
+          aria-live="polite"
+          className="pointer-events-none fixed inset-x-0 bottom-5 z-40 flex flex-col items-center gap-1.5 px-4"
+        >
+          {voiceNeedsUnlock && (
+            <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-cyan-300/90 [text-shadow:0_2px_10px_rgba(0,0,0,0.96)]">
+              Tap anywhere to hear Daisy
+            </span>
+          )}
+          <p className="max-w-2xl text-center text-xs leading-5 font-medium text-cyan-50/95 [text-shadow:0_2px_14px_rgba(0,0,0,0.96),0_0_24px_rgba(8,47,73,0.95)] sm:text-sm sm:leading-6">
+            <span className="mr-2 font-mono text-[11px] uppercase tracking-widest text-cyan-300">
+              {currentCue.title}
+            </span>
+            {captionText}
+          </p>
+        </div>
+      )}
+    </>
+  );
 }
