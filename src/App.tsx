@@ -161,7 +161,7 @@ export default function App() {
 
                 <div className="mt-9 flex flex-wrap items-center gap-3.5">
                   <a
-                    href="https://uarefake.space/workspace?tab=intake&source=uarefake.com&entry=problem"
+                    href="https://uarefake.space/guest-preview?source=uarefake.com&entry=problem"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-blue-600 px-6 py-3 text-sm font-semibold text-white whitespace-nowrap shrink-0 transition-colors duration-150 hover:bg-blue-500"
@@ -171,7 +171,7 @@ export default function App() {
                   </a>
 
                   <a
-                    href="https://uarefake.space/workspace?tab=intake&source=uarefake.com&entry=guest"
+                    href="https://uarefake.space/guest-preview?source=uarefake.com&entry=guest"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-cyan-400/45 bg-cyan-950/45 px-5 py-3 text-sm font-semibold text-cyan-100 whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-cyan-300 hover:bg-cyan-900/55"
