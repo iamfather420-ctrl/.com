@@ -132,6 +132,14 @@ export function MarketplaceSection({
                   >
                     Submit Commercial Inquiry
                   </a>
+                  <a
+                    href="https://uarefake.space/guest-preview?source=uarefake.com"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-cyan-400/40 bg-cyan-950/50 px-5 py-2.5 text-sm font-semibold text-cyan-200 whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-cyan-300 hover:bg-cyan-900/60"
+                  >
+                    Enter Guest Preview
+                  </a>
                   <button
                     type="button"
                     onClick={onOpenCart}
