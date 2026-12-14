@@ -1,1 +1,6 @@
-3D character asset: “Casual Female” from the Animated Characters collection\nSource: https://models.codelove.in/models/q-animated-characters-casual-female/\nLicense: CC0 1.0 Universal (public domain dedication)\nLicense details: https://creativecommons.org/publicdomain/zero/1.0/\nThis fictional rigged character is adapted for the SOLVEX site with original holographic lighting and interaction styling.\nNo endorsement by the model publisher or creator is implied.\n
+3D character asset: “Woman in Knit Sweater and Jeans” by Grab3D
+Source: https://grab3d.com/models/characters/woman-in-sweater/
+Rigged GLB: https://grab3d.com/dl/woman-in-sweater-rigged/woman-in-sweater-rigged.glb
+License: CC0 1.0 Universal (public domain dedication)
+License details: https://creativecommons.org/publicdomain/zero/1.0/
+The model's original skin, hair and clothing colors are retained; SOLVEX adds its own holographic lighting and interaction effects.
