@@ -169,7 +169,7 @@ const HOVER_VOICE_NOTES: Record<string, string> = {
   'capabilities-grid':
     'Each capability focuses on targeted, verified software shaped around concrete operational needs rather than generic bloat.',
   'marketplace-catalog':
-    'The SOLVEX marketplace is intentionally empty until offerings pass independent verification, separate testing, and formal release approval.',
+    'The SOLVEX marketplace is where reusable JIT solutions become available after successful testing and verification. Customers can start with an existing offering or submit a new problem; proven solutions can then join the marketplace.',
   'contact-form':
     'Use this public inquiry form on uarefake.com for business, partnership, or commercial questions. Operational execution stays separate on uarefake.space.',
   'site-footer':
