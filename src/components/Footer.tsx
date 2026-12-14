@@ -7,7 +7,10 @@ interface FooterProps {
 
 export function Footer({ onOpenLegal }: FooterProps) {
   return (
-    <footer className="border-t border-white/10 bg-[#040507] text-slate-300">
+    <footer
+      data-daisy-target="site-footer"
+      className="border-t border-white/10 bg-[#040507] text-slate-300"
+    >
       <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
         <div className="grid gap-12 lg:grid-cols-12">
           {/* Brand Summary */}

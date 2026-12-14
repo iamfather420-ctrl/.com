@@ -356,13 +356,59 @@ export class LocalSolvexGuideProvider implements HologramIntelligenceProvider {
     }
 
     // 12. What does SOLVEX do / default accurate overview
-    if (/\b(what is solvex|what does solvex|who are you|help|overview|explain)\b/i.test(lower)) {
+    if (/\b(what is solvex|what does solvex|who are you|overview|explain solvex)\b/i.test(lower)) {
       return {
         ...base,
         answer:
           'SOLVEX is The Infinite Space Solution Engine. Its premise is that problems are obsolete when software stops dictating the workflow. SOLVEX starts with the real business problem, processes it through its documented paradox architecture, develops a proposed solution, separates variables for independent verification, and—after verification and authorization—generates purpose-built just-in-time software for separate testing and approval.',
         simpleAnswer:
           'SOLVEX is a problem-first solution engine. Instead of forcing your business into off-the-shelf software, it starts with your problem, develops and verifies a solution independently, and only then builds custom software for separate testing.',
+        suggestedGesture: 'welcome',
+      };
+    }
+
+    // 13. What can Daisy do / how to interact
+    if (/\b(what can you do|how do i use|commands?|interact|help me|help)\b/i.test(lower)) {
+      return {
+        ...base,
+        answer:
+          'I am Daisy, your voice-activated holographic guide for SOLVEX. Say Hey Daisy anytime to ask questions, jump to any section, have me move left or right, step closer, touch the screen, resize me with two fingers, or pause and resume the tour.',
+        simpleAnswer:
+          'Just say Hey Daisy anytime to talk with me. You can ask about SOLVEX, tell me to walk to any section, move left or right, grow bigger or smaller, touch the screen, or resume the tour.',
+        suggestedGesture: 'present',
+      };
+    }
+
+    // 14. Current-section context ("what am I looking at?", "tell me more")
+    if (/\b(what am i looking at|what is this|where are we|tell me more|explain this|this section|this page)\b/i.test(lower)) {
+      return {
+        ...base,
+        answer: `You are currently looking at ${currentStop.title}. ${currentStop.spokenText}`,
+        simpleAnswer: `Right here is ${currentStop.title}. ${currentStop.simpleText}`,
+        suggestedGesture: currentStop.gesture,
+      };
+    }
+
+    // 15. Natural greetings & small talk
+    if (/^(hi|hello|hey|good morning|good afternoon|good evening|how are you|what's up|whats up)\b/i.test(lower)) {
+      return {
+        ...base,
+        answer:
+          "Hello! I'm Daisy, your holographic guide to SOLVEX. I'm ready whenever you are — ask me anything about how SOLVEX works, or tell me which section you'd like to visit.",
+        simpleAnswer:
+          "Hi! I'm Daisy. Ask me anything about SOLVEX, or tell me where on the page you'd like to go.",
+        suggestedGesture: 'welcome',
+      };
+    }
+
+    // 16. Gratitude & warm closing
+    if (/\b(thank you|thanks|appreciate|awesome|cool|amazing|great job|nice)\b/i.test(lower)) {
+      return {
+        ...base,
+        answer:
+          "You're very welcome. Just say Hey Daisy anytime if you want to explore another section or ask a question.",
+        simpleAnswer:
+          "You're welcome! Just say Hey Daisy anytime you need me.",
         suggestedGesture: 'welcome',
       };
     }

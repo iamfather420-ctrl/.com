@@ -198,7 +198,10 @@ export default function App() {
           className="relative border-y border-white/15 bg-[#050608]/65 py-8 backdrop-blur-sm sm:py-12"
         >
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="overflow-hidden rounded-xl border border-white/20 bg-[#050608] shadow-2xl shadow-black/60">
+            <div
+              data-daisy-target="daisy-banner"
+              className="overflow-hidden rounded-xl border border-white/20 bg-[#050608] shadow-2xl shadow-black/60"
+            >
               <img
                 src={BANNER_URL}
                 alt="DAISY AI OS Coming Soon — Smarter, Safer, More Powerful — Built Upon The Infinite Space Solution Engine"
@@ -260,7 +263,10 @@ export default function App() {
 
               {/* Structural Path Comparison */}
               <div className="grid gap-6 sm:grid-cols-2 lg:col-span-6">
-                <div className="rounded-xl border border-white/12 bg-[#090C12]/85 p-6 backdrop-blur-md">
+                <div
+                  data-daisy-target="conventional-card"
+                  className="rounded-xl border border-white/12 bg-[#090C12]/85 p-6 backdrop-blur-md"
+                >
                   <p className="font-mono text-xs text-slate-400">
                     Conventional Model
                   </p>
@@ -326,7 +332,10 @@ export default function App() {
             </div>
 
             {/* Asymmetric Bento Grid */}
-            <div className="mt-12 grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+            <div
+              data-daisy-target="capabilities-grid"
+              className="mt-12 grid gap-6 md:grid-cols-2 lg:grid-cols-4"
+            >
               {CAPABILITIES.map((cap) => (
                 <article
                   key={cap.index}
@@ -403,6 +412,9 @@ export default function App() {
       {/* Interactive 3D Holographic Business Representative & Walkthrough */}
       <SolvexHolographicGuide
         activeSection={activeSection as WalkthroughSectionId}
+        onOpenCart={() => setIsCartOpen(true)}
+        onCloseCart={() => setIsCartOpen(false)}
+        onOpenLegal={(docType) => setLegalDoc(docType)}
       />
     </div>
   );

@@ -16,12 +16,19 @@ import welcomeImgUrl from '../assets/images/hologram_welcome_1797238716073.jpg';
 import pointImgUrl from '../assets/images/hologram_point_1797238781729.jpg';
 import touchImgUrl from '../assets/images/hologram_touch_1797238749291.jpg';
 import walkImgUrl from '../assets/images/hologram_walk_1797238748851.jpg';
+import presentImgUrl from '../assets/images/hologram_present_1797242565091.jpg';
+import listenImgUrl from '../assets/images/hologram_listen_1797242565343.jpg';
 
 export interface HologramCanvasHandle {
   triggerTouchRipple: (overrideUv?: { u: number; v: number }) => void;
   lookAtScreenTap: (screenU: number, screenV: number) => void;
   setVocalFeatures: (features: VocalFeatures) => void;
   setPointTarget: (target: PointTarget) => void;
+  setAvatarScale: (scale: number) => void;
+  setAvatarScreenX: (screenX: number) => void;
+  setDragging: (dragging: boolean) => void;
+  triggerWelcomeWave: () => void;
+  getAvatarCenterUv: () => { u: number; v: number };
   hitTestAvatar: (screenU: number, screenV: number) => boolean;
 }
 
@@ -33,6 +40,10 @@ interface HologramCanvasProps {
 
 function selectFallbackPoseUrl(state: HologramSceneState): string {
   if (state.isWalking || state.gesture === 'walk') return walkImgUrl;
+  if (state.isListening || state.gesture === 'listen' || state.gesture === 'converse') {
+    return listenImgUrl;
+  }
+  if (state.gesture === 'present') return presentImgUrl;
   if (state.gesture === 'touchScreen' || state.gesture === 'touchPanel') {
     return touchImgUrl;
   }
@@ -42,7 +53,8 @@ function selectFallbackPoseUrl(state: HologramSceneState): string {
 
 /**
  * Full-viewport frameless transparent WebGL stage for Daisy's animated hologram.
- * Exposes tap-to-look, touch-ripple, live DOM pointing, avatar hit-testing, and real-time 60fps vocal lip-sync
+ * Exposes tap-to-look, touch-ripple, live DOM pointing, avatar hit-testing,
+ * 2-finger pinch-to-scale, drag repositioning, welcome wave, and 60fps vocal lip-sync
  * while remaining pointer-events-none so the SOLVEX page stays 100% interactive beneath her.
  */
 export const HologramCanvas = forwardRef<HologramCanvasHandle, HologramCanvasProps>(
@@ -73,15 +85,33 @@ export const HologramCanvas = forwardRef<HologramCanvasHandle, HologramCanvasPro
         setPointTarget: (target) => {
           sceneRef.current?.setPointTarget(target);
         },
+        setAvatarScale: (scale) => {
+          sceneRef.current?.setAvatarScale(scale);
+        },
+        setAvatarScreenX: (screenX) => {
+          sceneRef.current?.setAvatarScreenX(screenX);
+        },
+        setDragging: (dragging) => {
+          sceneRef.current?.setDragging(dragging);
+        },
+        triggerWelcomeWave: () => {
+          sceneRef.current?.triggerWelcomeWave();
+        },
+        getAvatarCenterUv: () => {
+          if (sceneRef.current) {
+            return sceneRef.current.getAvatarCenterUv();
+          }
+          return { u: stateRef.current.targetScreenX, v: 0.45 };
+        },
         hitTestAvatar: (screenU, screenV) => {
           if (sceneRef.current) {
             return sceneRef.current.hitTestAvatar(screenU, screenV);
           }
-          // 2D fallback hit box centered on targetScreenX
+          const scale = stateRef.current.avatarScale ?? 1.0;
           return (
-            Math.abs(screenU - stateRef.current.targetScreenX) <= 0.12 &&
+            Math.abs(screenU - stateRef.current.targetScreenX) <= 0.12 * scale &&
             screenV >= 0.04 &&
-            screenV <= 0.86
+            screenV <= Math.min(0.96, 0.86 * scale)
           );
         },
       }),
@@ -136,6 +166,8 @@ export const HologramCanvas = forwardRef<HologramCanvasHandle, HologramCanvasPro
     if (use2DFallback) {
       const poseUrl = selectFallbackPoseUrl(state);
       const horizontalPercent = Math.round(state.targetScreenX * 100);
+      const userScale = state.avatarScale ?? 1.0;
+      const isHidden = state.visible === false;
       return (
         <div
           aria-hidden="true"
@@ -144,10 +176,11 @@ export const HologramCanvas = forwardRef<HologramCanvasHandle, HologramCanvasPro
           <img
             src={poseUrl}
             alt=""
-            className="absolute bottom-4 h-[62vh] w-auto -translate-x-1/2 object-contain opacity-75 mix-blend-screen select-none transition-all duration-1000 sm:bottom-6 sm:h-[80vh]"
+            className="absolute bottom-4 h-[62vh] w-auto -translate-x-1/2 object-contain mix-blend-screen select-none transition-all duration-700 sm:bottom-6 sm:h-[80vh]"
             style={{
               left: `${horizontalPercent}%`,
-              transform: `translateX(-50%) ${
+              opacity: isHidden ? 0 : 0.75,
+              transform: `translateX(-50%) scale(${userScale}) ${
                 state.isWalking
                   ? 'translateY(-8px) scale(1.02)'
                   : state.gesture === 'touchScreen'

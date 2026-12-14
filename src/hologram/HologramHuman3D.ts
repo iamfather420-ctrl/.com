@@ -1,29 +1,47 @@
 import * as THREE from 'three';
-import type { HologramGesture } from './daisyAdapter';
+import type { HologramGesture, WalkthroughSectionId } from './daisyAdapter';
 import welcomeImgUrl from '../assets/images/hologram_welcome_1797238716073.jpg';
 import pointImgUrl from '../assets/images/hologram_point_1797238781729.jpg';
 import touchImgUrl from '../assets/images/hologram_touch_1797238749291.jpg';
 import walkImgUrl from '../assets/images/hologram_walk_1797238748851.jpg';
+import presentImgUrl from '../assets/images/hologram_present_1797242565091.jpg';
+import listenImgUrl from '../assets/images/hologram_listen_1797242565343.jpg';
 
-export type ExtendedHologramGesture = HologramGesture | 'touchScreen';
+export type ExtendedHologramGesture = HologramGesture | 'touchScreen' | 'listen';
 
-type PoseKey = 'welcome' | 'point' | 'touch' | 'walk';
+type PoseKey = 'welcome' | 'point' | 'touch' | 'walk' | 'present' | 'listen';
 
-// Pixel-verified lip seam Y coordinate in WebGL UV space for each 896x1200 portrait
+// Pixel-verified lip seam Y coordinate in WebGL UV space for all 6 896x1200 Daisy portraits
 const POSE_MOUTH_Y: Record<PoseKey, number> = {
   welcome: 0.8442,
   touch: 0.8442,
   point: 0.841,
   walk: 0.841,
+  present: 0.841,
+  listen: 0.841,
 };
 
 // 1 = source portrait already shows natural photographic upper teeth (welcome/touch)
-// 0 = source portrait has naturally closed lips (point/walk)
+// 0 = source portrait has naturally closed lips (point/walk/present/listen)
 const POSE_IS_SMILE: Record<PoseKey, number> = {
   welcome: 1.0,
   touch: 1.0,
   point: 0.0,
   walk: 0.0,
+  present: 0.0,
+  listen: 0.0,
+};
+
+// Subtle mood-adaptive hologram aura colors per SOLVEX section
+const SECTION_MOOD_RGB: Record<WalkthroughSectionId, [number, number, number]> = {
+  home: [0.22, 0.78, 0.96],
+  singularity: [0.38, 0.48, 0.96],
+  about: [0.18, 0.75, 0.96],
+  philosophy: [0.5, 0.54, 0.98],
+  technology: [0.12, 0.85, 0.94],
+  capabilities: [0.18, 0.81, 0.94],
+  marketplace: [0.72, 0.91, 1.0],
+  contact: [0.22, 0.84, 0.8],
 };
 
 export interface VocalFeatures {
@@ -42,11 +60,16 @@ export interface HologramSceneState {
   gesture: ExtendedHologramGesture;
   isSpeaking: boolean;
   isWalking: boolean;
-  targetScreenX: number; // 0.2..0.82 normalized viewport X target
+  targetScreenX: number; // 0.18..0.84 normalized viewport X target
   targetDepthZ: number;  // 0..0.55 closeness to screen
   reducedMotion: boolean;
   pointerNdcX: number;
   pointerNdcY: number;
+  moodSection?: WalkthroughSectionId;
+  avatarScale?: number;  // 0.55..1.55 two-finger pinch scale
+  visible?: boolean;     // true = materialized, false = dissolved into particles
+  isListening?: boolean; // true while actively listening to visitor voice
+  isIdle?: boolean;      // true when paused/finished for subtle lifelike idle habits
 }
 
 export interface HologramSceneCallbacks {
@@ -93,6 +116,8 @@ function resolvePoseKey(
   if (isWalking || gesture === 'walk') return 'walk';
   if (gesture === 'touchScreen' || gesture === 'touchPanel') return 'touch';
   if (gesture === 'pointLeft') return 'point';
+  if (gesture === 'present') return 'present';
+  if (gesture === 'listen' || gesture === 'converse') return 'listen';
   return 'welcome';
 }
 
@@ -222,6 +247,8 @@ const HOLO_KINEMATIC_FRAG = /* glsl */ `
   uniform float uLookY;
   uniform float uTouchGlow;
   uniform float uReducedMotion;
+  uniform vec3 uAuraColor;
+  uniform float uListeningPulse;
 
   varying vec2 vUv;
 
@@ -368,14 +395,18 @@ const HOLO_KINEMATIC_FRAG = /* glsl */ `
     float gazeFocus = eyeZone * (abs(uLookX) + abs(uLookY)) * 0.20;
 
     float reveal = smoothstep(vUv.y - 0.11, vUv.y + 0.03, uArrival * 1.15);
-    float arrivalLine = (1.0 - smoothstep(0.0, 0.045, abs(uArrival * 1.15 - vUv.y)))
+    float arrivalLine = (1.0 - smoothstep(0.0, 0.04, abs(uArrival * 1.15 - vUv.y)))
       * (1.0 - step(0.99, uArrival))
+      * step(0.015, uArrival)
       * smoothstep(0.05, 0.25, signal);
 
-    vec3 finalCol = sampleCol * (1.08 + circuitBoost * 0.6);
+    // Subtle mood-adaptive edge tint (never touches her face/mouth skin!)
+    float bodyRim = smoothstep(0.28, 0.78, signal) * (1.0 - faceZone * 0.88);
+    vec3 finalCol = sampleCol * (1.06 + circuitBoost * 0.56);
+    finalCol = mix(finalCol, finalCol * (0.72 + uAuraColor * 0.55), bodyRim * 0.32);
     finalCol *= scanlines;
-    finalCol += vec3(0.32, 0.84, 0.96) * (laserBeam * 0.22 + gazeFocus * 0.7 + uTouchGlow * 0.06 * signal * (1.0 - faceZone * 0.7));
-    finalCol += vec3(0.68, 0.92, 1.0) * arrivalLine * 0.65;
+    finalCol += uAuraColor * (laserBeam * 0.22 + gazeFocus * 0.65 + uTouchGlow * 0.06 * signal * (1.0 - faceZone * 0.7) + uListeningPulse * bodyRim * 0.16);
+    finalCol += mix(uAuraColor, vec3(0.82, 0.96, 1.0), 0.45) * arrivalLine * 0.55;
 
     // Translucent holographic body over the optical tunnel, with a clean solid face/mouth (ZERO blue bleed!)
     float highlightOpac = smoothstep(0.55, 0.95, signal) * 0.14;
@@ -383,7 +414,8 @@ const HOLO_KINEMATIC_FRAG = /* glsl */ `
     float faceOpacity = mix(0.88, 0.98, mouthProtect);
     float translucency = mix(bodyTranslucency, faceOpacity, faceZone);
     float alpha = baseAlpha * edgeMask * reveal * translucency;
-    alpha = clamp(alpha + laserBeam * 0.07 + arrivalLine * 0.22, 0.0, 0.98);
+    alpha = clamp(alpha + laserBeam * 0.06 + arrivalLine * 0.2, 0.0, 0.98);
+    if (alpha < 0.005) discard;
 
     gl_FragColor = vec4(finalCol, alpha);
   }
@@ -467,14 +499,16 @@ const BEAM_VERT = /* glsl */ `
 const BEAM_FRAG = /* glsl */ `
   uniform float uTime;
   uniform float uReducedMotion;
+  uniform vec3 uAuraColor;
+  uniform float uBeamStrength;
   varying vec2 vUv;
 
   void main() {
     float t = uReducedMotion > 0.5 ? 0.0 : uTime;
     float vFade = pow(1.0 - vUv.y, 2.15);
     float rays = 0.72 + 0.28 * sin(vUv.x * 50.0 + t * 2.0) * cos(vUv.x * 22.0 - t * 1.1);
-    vec3 col = mix(vec3(0.06, 0.52, 0.98), vec3(0.56, 0.96, 1.0), 1.0 - vUv.y);
-    gl_FragColor = vec4(col, vFade * rays * 0.13);
+    vec3 col = mix(uAuraColor * 0.78, mix(uAuraColor, vec3(0.86, 0.97, 1.0), 0.45), 1.0 - vUv.y);
+    gl_FragColor = vec4(col, vFade * rays * 0.13 * uBeamStrength);
   }
 `;
 
@@ -485,6 +519,7 @@ const POINTER_BEAM_FRAG = /* glsl */ `
   uniform vec2 uTargetUv;
   uniform float uPointerAlpha;
   uniform float uVocalEnergy;
+  uniform vec3 uAuraColor;
 
   varying vec2 vUv;
 
@@ -526,9 +561,9 @@ const POINTER_BEAM_FRAG = /* glsl */ `
     float intensity = (coreLine + haloLine + packet + fingerFlare + targetDot + targetRing + targetRipple) * uPointerAlpha;
     if (intensity < 0.008) discard;
 
-    vec3 deepCyan = vec3(0.08, 0.60, 0.92);
-    vec3 brightCyan = vec3(0.32, 0.84, 0.96);
-    vec3 softCore = vec3(0.74, 0.94, 0.99);
+    vec3 deepCyan = uAuraColor * 0.72;
+    vec3 brightCyan = mix(uAuraColor, vec3(0.45, 0.90, 0.98), 0.38);
+    vec3 softCore = vec3(0.76, 0.95, 0.99);
 
     vec3 col = mix(deepCyan, brightCyan, clamp(coreLine + targetRing, 0.0, 1.0));
     col += softCore * clamp(coreLine * 0.28 + fingerFlare * 0.3 + targetDot * 0.32, 0.0, 0.42);
@@ -561,9 +596,14 @@ export class HologramHumanScene {
   private readonly floorOuterRing: THREE.Mesh;
   private readonly floorMidRing: THREE.Mesh;
   private readonly floorInnerRing: THREE.Mesh;
+  private readonly floorOuterMat: THREE.MeshBasicMaterial;
+  private readonly floorMidMat: THREE.MeshBasicMaterial;
+  private readonly floorInnerMat: THREE.MeshBasicMaterial;
+  private readonly floorCoreMat: THREE.MeshBasicMaterial;
   private readonly screenTouchPlane: THREE.Mesh;
   private readonly pointerBeamPlane: THREE.Mesh;
   private readonly particles: THREE.Points;
+  private readonly particleMaterial: THREE.PointsMaterial;
   private readonly particleBasePositions: Float32Array;
   private readonly burstParticles: THREE.Points;
   private readonly burstVelocities: Float32Array;
@@ -571,16 +611,23 @@ export class HologramHumanScene {
 
   private readonly tmpVec3A = new THREE.Vector3();
   private readonly tmpVec3B = new THREE.Vector3();
+  private readonly currentMoodColor = new THREE.Color(0.22, 0.78, 0.96);
+  private readonly targetMoodColor = new THREE.Color(0.22, 0.78, 0.96);
 
   private state: HologramSceneState = {
     gesture: 'arrive',
     isSpeaking: false,
     isWalking: false,
-    targetScreenX: 0.74,
+    targetScreenX: 0.78,
     targetDepthZ: 0.18,
     reducedMotion: false,
     pointerNdcX: 0,
     pointerNdcY: 0,
+    moodSection: 'home',
+    avatarScale: 1.0,
+    visible: true,
+    isListening: false,
+    isIdle: false,
   };
 
   // High-frequency live vocal lip-sync features updated directly without React re-renders!
@@ -604,7 +651,7 @@ export class HologramHumanScene {
   private targetPose: PoseKey = 'welcome';
   private poseBlend = 1.0;
 
-  // Tap-to-look & scroll-coupled walking locomotion state
+  // Tap-to-look, pinch-scale, drag, wave & scroll-coupled walking locomotion state
   private tapLookRemaining = 0;
   private tapLookUvX = 0.5;
   private tapLookUvY = 0.5;
@@ -615,6 +662,11 @@ export class HologramHumanScene {
   private prevScrollY = typeof window !== 'undefined' ? window.scrollY : 0;
   private smoothScrollSpeed = 0;
   private scrollWalkDir = 1;
+  private baseViewportScale = 1.0;
+  private targetUserScale = 1.0;
+  private smoothUserScale = 1.0;
+  private isDraggingAvatar = false;
+  private waveRemaining = 0;
 
   private rafId: number | null = null;
   private timeoutId: number | null = null;
@@ -623,7 +675,7 @@ export class HologramHumanScene {
 
   private lastTimestamp = 0;
   private elapsedTime = 0;
-  private arrivalProgress = 0.05;
+  private arrivalProgress = 0.04;
   private walkPhase = 0;
   private walkBlend = 0;
   private blinkTimer = 2.6;
@@ -699,6 +751,8 @@ export class HologramHumanScene {
       point: configureTex(pointImgUrl),
       touch: configureTex(touchImgUrl),
       walk: configureTex(walkImgUrl),
+      present: configureTex(presentImgUrl),
+      listen: configureTex(listenImgUrl),
     };
 
     this.holoMaterial = new THREE.ShaderMaterial({
@@ -713,7 +767,7 @@ export class HologramHumanScene {
         uWalkBlend: { value: 0 },
         uWalkPhase: { value: 0 },
         uWalkDir: { value: 1 },
-        uArrival: { value: 0.05 },
+        uArrival: { value: 0.04 },
         uJawOpen: { value: 0 },
         uLipWidth: { value: 0.45 },
         uVocalEnergy: { value: 0 },
@@ -725,6 +779,8 @@ export class HologramHumanScene {
         uHeadTilt: { value: 0 },
         uTouchGlow: { value: 0 },
         uReducedMotion: { value: 0 },
+        uAuraColor: { value: new THREE.Color(0.22, 0.78, 0.96) },
+        uListeningPulse: { value: 0 },
       },
       transparent: true,
       depthWrite: false,
@@ -737,6 +793,8 @@ export class HologramHumanScene {
       uniforms: {
         uTime: { value: 0 },
         uReducedMotion: { value: 0 },
+        uAuraColor: { value: new THREE.Color(0.22, 0.78, 0.96) },
+        uBeamStrength: { value: 1.0 },
       },
       transparent: true,
       depthWrite: false,
@@ -769,6 +827,7 @@ export class HologramHumanScene {
         uTargetUv: { value: new THREE.Vector2(0.38, 0.58) },
         uPointerAlpha: { value: 0 },
         uVocalEnergy: { value: 0 },
+        uAuraColor: { value: new THREE.Color(0.22, 0.78, 0.96) },
       },
       transparent: true,
       depthWrite: false,
@@ -784,6 +843,10 @@ export class HologramHumanScene {
     this.floorOuterRing = floorPack.outerRing;
     this.floorMidRing = floorPack.midRing;
     this.floorInnerRing = floorPack.innerRing;
+    this.floorOuterMat = floorPack.outerMat;
+    this.floorMidMat = floorPack.midMat;
+    this.floorInnerMat = floorPack.innerMat;
+    this.floorCoreMat = floorPack.coreMat;
     this.stageGroup.add(this.floorEmitter);
 
     this.holoRigGroup = new THREE.Group();
@@ -822,6 +885,7 @@ export class HologramHumanScene {
 
     const particlePack = this.buildAmbientParticles();
     this.particles = particlePack.points;
+    this.particleMaterial = particlePack.material;
     this.particleBasePositions = particlePack.basePositions;
     this.stageGroup.add(this.particles);
 
@@ -878,7 +942,7 @@ export class HologramHumanScene {
   }
 
   private screenXToWorldX(screenX: number): number {
-    const clamped = THREE.MathUtils.clamp(screenX, 0.22, 0.82);
+    const clamped = THREE.MathUtils.clamp(screenX, 0.16, 0.86);
     const ndcX = clamped * 2 - 1;
     return ndcX * (this.visibleWorldWidth * 0.48);
   }
@@ -904,14 +968,15 @@ export class HologramHumanScene {
     const aspect = this.camera.aspect;
     if (aspect < 0.85) {
       this.stageGroup.position.y = -0.1;
-      this.stageGroup.scale.setScalar(0.74);
+      this.baseViewportScale = 0.74;
     } else if (aspect < 1.35) {
       this.stageGroup.position.y = -0.04;
-      this.stageGroup.scale.setScalar(0.94);
+      this.baseViewportScale = 0.94;
     } else {
       this.stageGroup.position.y = -0.02;
-      this.stageGroup.scale.setScalar(1.02);
+      this.baseViewportScale = 1.02;
     }
+    this.stageGroup.scale.setScalar(this.baseViewportScale * this.smoothUserScale);
   }
 
   private buildFloorEmitter(): {
@@ -919,64 +984,72 @@ export class HologramHumanScene {
     outerRing: THREE.Mesh;
     midRing: THREE.Mesh;
     innerRing: THREE.Mesh;
+    outerMat: THREE.MeshBasicMaterial;
+    midMat: THREE.MeshBasicMaterial;
+    innerMat: THREE.MeshBasicMaterial;
+    coreMat: THREE.MeshBasicMaterial;
   } {
     const group = new THREE.Group();
 
+    const outerMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.54,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
     const outerRing = new THREE.Mesh(
       new THREE.RingGeometry(0.46, 0.49, 72),
-      new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
-        transparent: true,
-        opacity: 0.64,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
+      outerMat
     );
     outerRing.rotation.x = -Math.PI / 2;
     outerRing.position.y = 0.015;
     group.add(outerRing);
 
+    const midMat = new THREE.MeshBasicMaterial({
+      color: 0x818cf8,
+      transparent: true,
+      opacity: 0.46,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
     const midRing = new THREE.Mesh(
       new THREE.RingGeometry(0.34, 0.365, 48, 1, 0, Math.PI * 1.45),
-      new THREE.MeshBasicMaterial({
-        color: 0x818cf8,
-        transparent: true,
-        opacity: 0.56,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
+      midMat
     );
     midRing.rotation.x = -Math.PI / 2;
     midRing.position.y = 0.018;
     group.add(midRing);
 
+    const innerMat = new THREE.MeshBasicMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.44,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
     const innerRing = new THREE.Mesh(
       new THREE.RingGeometry(0.22, 0.245, 56),
-      new THREE.MeshBasicMaterial({
-        color: 0xe0f2fe,
-        transparent: true,
-        opacity: 0.52,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
+      innerMat
     );
     innerRing.rotation.x = -Math.PI / 2;
     innerRing.position.y = 0.02;
     group.add(innerRing);
 
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0x0284c7,
+      transparent: true,
+      opacity: 0.11,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
     const coreDisc = new THREE.Mesh(
       new THREE.CircleGeometry(0.46, 56),
-      new THREE.MeshBasicMaterial({
-        color: 0x0284c7,
-        transparent: true,
-        opacity: 0.12,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
+      coreMat
     );
     coreDisc.rotation.x = -Math.PI / 2;
     coreDisc.position.y = 0.012;
@@ -989,11 +1062,21 @@ export class HologramHumanScene {
     beam.position.y = 0.9;
     group.add(beam);
 
-    return { group, outerRing, midRing, innerRing };
+    return {
+      group,
+      outerRing,
+      midRing,
+      innerRing,
+      outerMat,
+      midMat,
+      innerMat,
+      coreMat,
+    };
   }
 
   private buildAmbientParticles(): {
     points: THREE.Points;
+    material: THREE.PointsMaterial;
     basePositions: Float32Array;
   } {
     const count = this.isSoftwareGl ? 70 : 155;
@@ -1019,16 +1102,16 @@ export class HologramHumanScene {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
 
-    const mat = new THREE.PointsMaterial({
+    const material = new THREE.PointsMaterial({
       color: 0xbae6fd,
-      size: 0.022,
+      size: 0.02,
       transparent: true,
-      opacity: 0.64,
+      opacity: 0.54,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
 
-    return { points: new THREE.Points(geo, mat), basePositions };
+    return { points: new THREE.Points(geo, material), material, basePositions };
   }
 
   private buildContactSparks(): {
@@ -1070,6 +1153,15 @@ export class HologramHumanScene {
     this.holoMaterial.uniforms.uReducedMotion.value = rm;
     this.beamMaterial.uniforms.uReducedMotion.value = rm;
 
+    if (typeof partial.avatarScale === 'number' && Number.isFinite(partial.avatarScale)) {
+      this.targetUserScale = THREE.MathUtils.clamp(partial.avatarScale, 0.55, 1.55);
+    }
+
+    if (partial.moodSection) {
+      const rgb = SECTION_MOOD_RGB[partial.moodSection] ?? SECTION_MOOD_RGB.home;
+      this.targetMoodColor.setRGB(rgb[0], rgb[1], rgb[2]);
+    }
+
     if (
       (partial.gesture === 'touchScreen' || partial.gesture === 'touchPanel') &&
       prevGesture !== partial.gesture
@@ -1079,7 +1171,7 @@ export class HologramHumanScene {
   }
 
   /**
-   * Direct zero-re-render feed of 60fps vocal lip-sync features from Daisy's MP3 audio!
+   * Direct zero-re-render feed of 60fps vocal lip-sync features from Daisy's voice!
    */
   public setVocalFeatures(features: VocalFeatures): void {
     this.liveVocal = features;
@@ -1093,13 +1185,58 @@ export class HologramHumanScene {
   }
 
   /**
-   * Accurate 3D-projected hit test against Daisy's current body silhouette in viewport UV space (0..1).
-   * Used so tapping directly on Daisy stops/pauses (or resumes) her with zero visible buttons.
+   * Direct zero-re-render 2-finger pinch scaling (0.55x to 1.55x).
+   */
+  public setAvatarScale(scale: number): void {
+    const clamped = THREE.MathUtils.clamp(scale, 0.55, 1.55);
+    this.targetUserScale = clamped;
+    this.state.avatarScale = clamped;
+  }
+
+  /**
+   * Direct zero-re-render horizontal repositioning while dragging Daisy across the screen.
+   */
+  public setAvatarScreenX(screenX: number): void {
+    this.state.targetScreenX = THREE.MathUtils.clamp(screenX, 0.16, 0.86);
+  }
+
+  public setDragging(dragging: boolean): void {
+    this.isDraggingAvatar = dragging;
+  }
+
+  public triggerWelcomeWave(): void {
+    this.waveRemaining = 1.65;
+    this.touchGlow = 0.7;
+  }
+
+  public getAvatarCenterUv(): { u: number; v: number } {
+    this.stageGroup.updateMatrixWorld(true);
+    this.tmpVec3A.set(0, 1.0, 0).applyMatrix4(this.holoRigGroup.matrixWorld);
+    this.tmpVec3A.project(this.camera);
+    return {
+      u: THREE.MathUtils.clamp((this.tmpVec3A.x + 1) * 0.5, 0.05, 0.95),
+      v: THREE.MathUtils.clamp((this.tmpVec3A.y + 1) * 0.5, 0.05, 0.95),
+    };
+  }
+
+  /**
+   * Accurate 3D-projected hit test against Daisy's current scaled body silhouette in viewport UV space (0..1).
+   * When dematerialized, still detects taps on her faint floor emitter beacon so visitors can summon her back!
    */
   public hitTestAvatar(screenU: number, screenV: number): boolean {
     this.stageGroup.updateMatrixWorld(true);
+
+    // Floor beacon hit-test when dematerialized
+    if (this.arrivalProgress < 0.18) {
+      this.tmpVec3B.set(0, 0.05, 0).applyMatrix4(this.holoRigGroup.matrixWorld);
+      this.tmpVec3B.project(this.camera);
+      const baseU = (this.tmpVec3B.x + 1) * 0.5;
+      const baseV = (this.tmpVec3B.y + 1) * 0.5;
+      return Math.abs(screenU - baseU) <= 0.12 && Math.abs(screenV - baseV) <= 0.12;
+    }
+
     this.headAnchor.getWorldPosition(this.tmpVec3A);
-    this.tmpVec3A.y += 0.24; // top of hair above head center
+    this.tmpVec3A.y += 0.24 * this.smoothUserScale;
     this.tmpVec3A.project(this.camera);
     const centerU = (this.tmpVec3A.x + 1) * 0.5;
     const topV = (this.tmpVec3A.y + 1) * 0.5;
@@ -1108,7 +1245,8 @@ export class HologramHumanScene {
     this.tmpVec3B.project(this.camera);
     const bottomV = (this.tmpVec3B.y + 1) * 0.5;
 
-    const halfW = this.camera.aspect < 0.85 ? 0.16 : 0.095;
+    const baseHalfW = this.camera.aspect < 0.85 ? 0.16 : 0.095;
+    const halfW = THREE.MathUtils.clamp(baseHalfW * this.smoothUserScale, 0.06, 0.24);
     return (
       Math.abs(screenU - centerU) <= halfW &&
       screenV >= Math.min(bottomV, topV) - 0.02 &&
@@ -1187,16 +1325,67 @@ export class HologramHumanScene {
     const t = this.elapsedTime;
     const reduced = this.state.reducedMotion;
 
-    this.arrivalProgress = reduced
-      ? 1
-      : Math.min(1, this.arrivalProgress + dt * 0.95);
+    // Smooth materialize (beam-in) & dematerialize (particle dissolve)
+    const wantVisible = this.state.visible !== false;
+    if (reduced) {
+      this.arrivalProgress = wantVisible ? 1 : 0;
+    } else if (wantVisible) {
+      this.arrivalProgress = Math.min(1, this.arrivalProgress + dt * 0.92);
+    } else {
+      this.arrivalProgress = Math.max(0, this.arrivalProgress - dt * 1.18);
+    }
+
     this.poseBlend = reduced ? 1 : Math.min(1, this.poseBlend + dt * 2.5);
+
+    // Smooth 2-finger pinch scale
+    this.smoothUserScale = THREE.MathUtils.damp(
+      this.smoothUserScale,
+      this.targetUserScale,
+      11.0,
+      dt
+    );
+    this.stageGroup.scale.setScalar(this.baseViewportScale * this.smoothUserScale);
+
+    // Smooth mood-adaptive lighting color transition
+    this.currentMoodColor.lerp(this.targetMoodColor, Math.min(1, dt * 3.2));
+    const listenPulse = this.state.isListening && !reduced
+      ? 0.45 + 0.55 * Math.sin(t * 4.2)
+      : 0;
+    const wavePulse = this.waveRemaining > 0 ? Math.sin((this.waveRemaining / 1.65) * Math.PI) : 0;
+    if (this.waveRemaining > 0) {
+      this.waveRemaining = Math.max(0, this.waveRemaining - dt);
+    }
 
     this.holoMaterial.uniforms.uTime.value = t;
     this.holoMaterial.uniforms.uArrival.value = this.arrivalProgress;
     this.holoMaterial.uniforms.uBlend.value = this.poseBlend;
+    this.holoMaterial.uniforms.uAuraColor.value.copy(this.currentMoodColor);
+    this.holoMaterial.uniforms.uListeningPulse.value = listenPulse + wavePulse * 0.35;
+
     this.screenTouchMaterial.uniforms.uTime.value = t;
     this.beamMaterial.uniforms.uTime.value = t;
+    this.beamMaterial.uniforms.uAuraColor.value.copy(this.currentMoodColor);
+    this.beamMaterial.uniforms.uBeamStrength.value =
+      Math.max(0.06, this.arrivalProgress) * (1 + listenPulse * 0.45);
+    this.pointerBeamMaterial.uniforms.uAuraColor.value.copy(this.currentMoodColor);
+
+    // Sync floor emitter & ambient particles with mood lighting + materialize/listening state
+    this.floorOuterMat.color.copy(this.currentMoodColor);
+    this.floorMidMat.color.copy(this.currentMoodColor).offsetHSL(0.05, 0.05, 0.04);
+    this.floorCoreMat.color.copy(this.currentMoodColor).multiplyScalar(0.65);
+    this.particleMaterial.color.copy(this.currentMoodColor).lerp(new THREE.Color(1, 1, 1), 0.35);
+
+    const floorVis = Math.max(0.24, this.arrivalProgress);
+    this.floorOuterMat.opacity = (0.48 + listenPulse * 0.24) * floorVis;
+    this.floorMidMat.opacity = (0.40 + listenPulse * 0.22) * floorVis;
+    this.floorInnerMat.opacity = (0.36 + listenPulse * 0.2) * floorVis;
+    this.floorCoreMat.opacity = (0.1 + listenPulse * 0.08) * floorVis;
+
+    const dissolveBoost = !wantVisible && this.arrivalProgress > 0.02 ? 0.38 : 0;
+    this.particleMaterial.opacity = Math.min(
+      0.85,
+      (0.52 * Math.max(0.12, this.arrivalProgress)) + dissolveBoost + listenPulse * 0.16
+    );
 
     // === 1. WORD-LOCKED REAL-TIME VOCAL LIP SYNC (ZERO FAKE FLAPPING DURING PAUSES!) ===
     const targetJaw = reduced ? 0 : THREE.MathUtils.clamp(this.liveVocal.jawOpen, 0, 1);
@@ -1331,7 +1520,8 @@ export class HologramHumanScene {
     const dzToGoal = goalWorldZ - this.smoothWorldZ;
     const lateralSpeed = Math.hypot(dxToGoal, dzToGoal);
 
-    this.smoothWorldX = THREE.MathUtils.damp(this.smoothWorldX, goalWorldX, 2.2, dt);
+    const dragDamp = this.isDraggingAvatar ? 15.0 : 2.4;
+    this.smoothWorldX = THREE.MathUtils.damp(this.smoothWorldX, goalWorldX, dragDamp, dt);
     this.smoothWorldZ = THREE.MathUtils.damp(this.smoothWorldZ, goalWorldZ, 2.6, dt);
     this.stageGroup.position.x = this.smoothWorldX;
     this.stageGroup.position.z = this.smoothWorldZ;
@@ -1339,6 +1529,8 @@ export class HologramHumanScene {
     const isScrolling = this.smoothScrollSpeed > 0.06;
     const isActivelyWalking =
       !reduced &&
+      !this.isDraggingAvatar &&
+      this.arrivalProgress > 0.2 &&
       (this.state.isWalking ||
         isScrolling ||
         lateralSpeed > 0.14 ||
@@ -1375,12 +1567,19 @@ export class HologramHumanScene {
 
     // Switch cleanly into her walking stance while striding with the scrolling screen or crossing the viewport
     const desiredPose = resolvePoseKey(
-      this.state.gesture,
-      this.state.isWalking || this.smoothScrollSpeed > 0.24 || lateralSpeed > 0.28
+      this.state.isListening ? 'listen' : this.state.gesture,
+      !this.isDraggingAvatar &&
+        (this.state.isWalking || this.smoothScrollSpeed > 0.24 || lateralSpeed > 0.28)
     );
     this.transitionPose(desiredPose);
 
-    if (isTouchingScreen && !isScrolling && lateralSpeed < 0.16 && !reduced) {
+    if (
+      isTouchingScreen &&
+      this.arrivalProgress > 0.85 &&
+      !isScrolling &&
+      lateralSpeed < 0.16 &&
+      !reduced
+    ) {
       this.autoTouchTimer -= dt;
       if (this.autoTouchTimer <= 0) {
         this.triggerScreenTouchRipple();
@@ -1402,6 +1601,7 @@ export class HologramHumanScene {
 
     const isActivelyPointing =
       !reduced &&
+      this.arrivalProgress > 0.8 &&
       this.pointTarget.active &&
       this.targetPose === 'point' &&
       this.poseBlend > 0.5 &&
@@ -1457,6 +1657,22 @@ export class HologramHumanScene {
       } else if (this.state.gesture === 'pointLeft') {
         desiredLookX = -0.38;
         desiredLookY = -0.02;
+      } else if (this.waveRemaining > 0) {
+        desiredLookX = 0.0;
+        desiredLookY = 0.08;
+      } else if (this.state.isIdle && !this.state.isSpeaking) {
+        // Subtle lifelike idle personality: periodically glances curiously at page content then back to visitor
+        const idleGlance = Math.sin(t * 0.36) > 0.55 ? -0.36 : 0;
+        desiredLookX = THREE.MathUtils.clamp(
+          (pointerUvX - headUvX) * 0.36 + idleGlance,
+          -0.5,
+          0.42
+        );
+        desiredLookY = THREE.MathUtils.clamp(
+          (pointerUvY - headUvY) * 0.28 + Math.sin(t * 0.24) * 0.08,
+          -0.28,
+          0.28
+        );
       } else {
         desiredLookX = THREE.MathUtils.clamp((pointerUvX - headUvX) * 0.52, -0.42, 0.42);
         desiredLookY = THREE.MathUtils.clamp((pointerUvY - headUvY) * 0.36, -0.3, 0.3);
@@ -1478,18 +1694,23 @@ export class HologramHumanScene {
       this.tapLookRemaining > 0 ? this.smoothLookX * 0.22 : this.smoothLookX * 0.08;
     const tapBodyPitch =
       this.tapLookRemaining > 0 ? -this.smoothLookY * 0.08 : -this.smoothLookY * 0.03;
-    const baseYaw = this.state.gesture === 'pointLeft' ? -0.18 : -0.04;
-    // Slight natural vertical pitch adjustment toward the target when pointing high or low on screen
+    const baseYaw =
+      this.state.gesture === 'pointLeft'
+        ? -0.18
+        : this.state.gesture === 'listen'
+        ? -0.09
+        : -0.04;
     const pointPitch = isActivelyPointing
       ? THREE.MathUtils.clamp((0.58 - this.smoothTargetV) * 0.12, -0.06, 0.06)
       : 0;
-    // Crisp human double-step vertical bounce ONLY when walking (zero floating bob when standing still!)
     const walkBobY = this.walkBlend * Math.abs(Math.sin(this.walkPhase)) * 0.038;
     const walkForwardLean = this.walkBlend * 0.042 * this.scrollWalkDir;
-    // Subtle natural speaking nod emphasis synced to real spoken energy
     const speakPitchNod = reduced ? 0 : targetEnergy * Math.sin(t * 3.8) * 0.016;
-    // Subtle grounded weight-shift turn only during speech or walking
-    const groundedPostureYaw = reduced ? 0 : Math.sin(t * 0.34) * 0.024;
+    const idleWeightShift =
+      !reduced && this.state.isIdle && !this.state.isSpeaking
+        ? Math.sin(t * 0.26) * 0.038
+        : Math.sin(t * 0.34) * 0.022;
+    const waveTurn = wavePulse * 0.11;
     const walkShoulderRoll = this.walkBlend * Math.sin(this.walkPhase) * 0.022;
 
     this.holoRigGroup.position.y = THREE.MathUtils.damp(
@@ -1500,29 +1721,35 @@ export class HologramHumanScene {
     );
     this.holoRigGroup.rotation.y = THREE.MathUtils.damp(
       this.holoRigGroup.rotation.y,
-      baseYaw + walkDirectionYaw + tapBodyYaw + groundedPostureYaw,
+      baseYaw + walkDirectionYaw + tapBodyYaw + (reduced ? 0 : idleWeightShift) + waveTurn,
       5.5,
       dt
     );
     this.holoRigGroup.rotation.x = THREE.MathUtils.damp(
       this.holoRigGroup.rotation.x,
-      (isTouchingScreen ? 0.04 : 0) + walkForwardLean + tapBodyPitch + speakPitchNod + pointPitch,
+      (isTouchingScreen ? 0.04 : 0) +
+        walkForwardLean +
+        tapBodyPitch +
+        speakPitchNod +
+        pointPitch -
+        wavePulse * 0.03,
       6.0,
       dt
     );
     this.holoRigGroup.rotation.z = THREE.MathUtils.damp(
       this.holoRigGroup.rotation.z,
-      walkShoulderRoll,
+      walkShoulderRoll + (this.state.isListening ? Math.sin(t * 1.4) * 0.012 : 0),
       6.5,
       dt
     );
 
     if (!reduced) {
-      const ringBoost = 1 + this.smoothScrollSpeed * 1.4;
+      const ringBoost = 1 + this.smoothScrollSpeed * 1.4 + (this.state.isListening ? 0.8 : 0);
       this.floorOuterRing.rotation.z += dt * 0.28 * ringBoost * this.scrollWalkDir;
       this.floorMidRing.rotation.z -= dt * 0.62 * ringBoost;
       this.floorInnerRing.rotation.z += dt * 0.48 * ringBoost;
 
+      const particleRiseSpeed = !wantVisible && this.arrivalProgress > 0.02 ? 0.68 : 0.19;
       const posAttr = this.particles.geometry.getAttribute(
         'position'
       ) as THREE.BufferAttribute;
@@ -1530,7 +1757,7 @@ export class HologramHumanScene {
       for (let i = 0; i < arr.length; i += 3) {
         const baseY = this.particleBasePositions[i + 1];
         arr[i] = this.particleBasePositions[i] + Math.sin(t * 0.8 + i) * 0.028;
-        arr[i + 1] = (baseY + t * 0.19) % 2.04;
+        arr[i + 1] = (baseY + t * particleRiseSpeed) % 2.04;
         arr[i + 2] = this.particleBasePositions[i + 2] + Math.cos(t * 0.72 + i) * 0.028;
       }
       posAttr.needsUpdate = true;

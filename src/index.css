@@ -60,12 +60,31 @@
 }
 
 [data-daisy-target] {
-  transition: box-shadow 420ms ease, border-color 420ms ease;
+  transition: box-shadow 420ms ease, border-color 420ms ease, transform 380ms ease;
 }
 
 [data-daisy-highlighted="true"] {
   box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.52), 0 0 34px rgba(6, 182, 212, 0.16);
   border-color: rgba(34, 211, 238, 0.55) !important;
+}
+
+@keyframes daisyGlassTouch {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.45), 0 0 18px rgba(56, 189, 248, 0.16);
+  }
+  42% {
+    transform: scale(0.992);
+    box-shadow: 0 0 0 1.5px rgba(125, 211, 252, 0.78), 0 0 38px rgba(34, 211, 238, 0.28);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.48), 0 0 28px rgba(6, 182, 212, 0.14);
+  }
+}
+
+[data-daisy-glass-touched="true"] {
+  animation: daisyGlassTouch 760ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {

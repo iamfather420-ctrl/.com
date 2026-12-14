@@ -179,7 +179,10 @@ export function SingularitySection() {
         </div>
 
         {/* Investment-Level Closing Statement */}
-        <div className="relative mt-14 overflow-hidden rounded-xl border border-cyan-500/30 bg-[#070B12] p-8 sm:p-12">
+        <div
+          data-daisy-target="singularity-proposition"
+          className="relative mt-14 overflow-hidden rounded-xl border border-cyan-500/30 bg-[#070B12] p-8 sm:p-12"
+        >
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-blue-500/80 to-transparent"

@@ -154,7 +154,10 @@ export function ContactSection() {
           </div>
 
           {/* Right Column: Validated Business Inquiry Form */}
-          <div className="rounded-xl border border-white/12 bg-[#0A0E15]/88 p-6 backdrop-blur-md sm:p-8 lg:col-span-7">
+          <div
+            data-daisy-target="contact-form"
+            className="rounded-xl border border-white/12 bg-[#0A0E15]/88 p-6 backdrop-blur-md sm:p-8 lg:col-span-7"
+          >
             <div className="mb-6 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-4">
               <p className="text-sm font-semibold text-white">
                 Public Business Inquiry Form
