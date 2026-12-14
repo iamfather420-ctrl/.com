@@ -151,7 +151,7 @@ export function SolvexHolographicGuide() {
     if (!item) { stop(); return; }
     setCaption(item.line);
     const target = document.getElementById(item.id);
-    if (target) { manualScroll.current = true; target.scrollIntoView({ behavior: 'smooth', block: 'start' }); const unlock = window.setTimeout(() => { manualScroll.current = false; }, 1600); }
+    if (target) { manualScroll.current = true; target.scrollIntoView({ behavior: 'smooth', block: 'start' }); window.setTimeout(() => { manualScroll.current = false; }, 1600); }
     speak(item.line);
     const timer = window.setTimeout(() => { if (step >= TOUR.length - 1) stop(); else setStep(v => v + 1); }, Math.max(6500, item.line.length * 58));
     return () => { window.clearTimeout(timer); if ('speechSynthesis' in window) window.speechSynthesis.cancel(); };
