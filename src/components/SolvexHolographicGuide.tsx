@@ -101,8 +101,8 @@ export function SolvexHolographicGuide() {
     if (!canvas) return;
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(34, 1, .1, 100);
-    camera.position.set(0, 1.42, 7.1);
-    camera.lookAt(0, 1.13, 0);
+    camera.position.set(.45, 1.42, 5.3);
+    camera.lookAt(.45, 1.05, 0);
     const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
     renderer.setClearColor(0x000000, 0);
