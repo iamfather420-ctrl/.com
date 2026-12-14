@@ -117,6 +117,7 @@ export function SolvexHolographicGuide() {
     // Procedural hologram remains as a resilient fallback while the textured character loads.
     const rig = makeHumanoid(scene); rigRef.current = rig;
     const gltfLoader = new GLTFLoader();
+    let disposed = false;
     let loadedHuman: THREE.Group | null = null;
     let mixer: THREE.AnimationMixer | null = null;
     let idleAction: THREE.AnimationAction | null = null;
@@ -125,6 +126,7 @@ export function SolvexHolographicGuide() {
     gltfLoader.load(
       'https://bake3d.ai/samples/free/bake3d-person-animated.glb',
       (gltf) => {
+        if (disposed) return;
         loadedHuman = gltf.scene;
         const bounds = new THREE.Box3().setFromObject(loadedHuman);
         const height = Math.max(.01, bounds.max.y - bounds.min.y);
@@ -208,12 +210,12 @@ export function SolvexHolographicGuide() {
       renderer.render(scene, camera);
     };
     animate();
-    return () => { cancelAnimationFrame(frame); observer.disconnect(); renderer.dispose(); scene.traverse(o => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); const m = o.material; if (Array.isArray(m)) m.forEach(v => v.dispose()); else m.dispose(); } }); rigRef.current = null; };
+    return () => { disposed = true; mixer?.stopAllAction(); cancelAnimationFrame(frame); observer.disconnect(); renderer.dispose(); scene.traverse(o => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); const m = o.material; if (Array.isArray(m)) m.forEach(v => v.dispose()); else m.dispose(); } }); rigRef.current = null; };
   }, [tour, paused, step]);
 
   const speak = (line: string) => { if (!voice || !('speechSynthesis' in window)) return; window.speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(line); u.rate = .96; u.pitch = .95; window.speechSynthesis.speak(u); };
   const stop = () => { setTour(false); setPaused(false); if ('speechSynthesis' in window) window.speechSynthesis.cancel(); };
-  const start = () => { setIsOpen(true); setStep(0); setPaused(false); setTour(true); };
+  const start = () => { setIsOpen(true); if (step >= TOUR.length - 1) setStep(0); setPaused(false); setTour(true); };
 
   useEffect(() => {
     if (!tour || paused) return;
