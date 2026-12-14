@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const source = 'https://grab3d.com/dl/woman-in-sweater-rigged/woman-in-sweater-rigged.glb';
+const source = 'https://grab3d.com/dl/woman-rigged/woman-rigged.glb';
 const destination = resolve(dirname(fileURLToPath(import.meta.url)), '../public/models/solvex-guide.glb');
 
 const response = await fetch(source, {
