@@ -104,7 +104,7 @@ export function SolvexHolographicGuide() {
     camera.position.set(.45, 1.42, 5.3);
     camera.lookAt(.45, 1.05, 0);
     const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35));
     renderer.setClearColor(0x000000, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -123,6 +123,11 @@ export function SolvexHolographicGuide() {
     let idleAction: THREE.AnimationAction | null = null;
     let walkAction: THREE.AnimationAction | null = null;
     let activeAction: THREE.AnimationAction | null = null;
+    const hologramMaterials: THREE.Material[] = [];
+    let rightArmBone: THREE.Bone | null = null;
+    let headBone: THREE.Bone | null = null;
+    let rightArmBase = new THREE.Euler();
+    let headBase = new THREE.Euler();
     gltfLoader.load(
       '/models/solvex-guide.glb',
       (gltf) => {
@@ -130,7 +135,7 @@ export function SolvexHolographicGuide() {
         loadedHuman = gltf.scene;
         const bounds = new THREE.Box3().setFromObject(loadedHuman);
         const height = Math.max(.01, bounds.max.y - bounds.min.y);
-        loadedHuman.scale.setScalar(1.82 / height);
+        loadedHuman.scale.setScalar(1.78 / height);
         const scaledBounds = new THREE.Box3().setFromObject(loadedHuman);
         loadedHuman.position.set(.95, -scaledBounds.min.y, 0);
         loadedHuman.rotation.y = 0;
@@ -141,18 +146,44 @@ export function SolvexHolographicGuide() {
           const applyHologram = (source: THREE.Material) => {
             const material = source.clone() as THREE.MeshStandardMaterial;
             if ('emissive' in material) {
-              material.emissive = new THREE.Color(0x078eae);
-              material.emissiveIntensity = 1.05;
+              material.emissive = new THREE.Color(0x0b7180);
+              material.emissiveIntensity = .16;
             }
-            // Preserve the model's original skin, hair, and clothing palette; the hologram comes from light, not a blue color wash.
+            // Keep original skin, hair and fabric colors. Holographic light is an additive edge treatment.
             material.transparent = true;
-            material.opacity = .86;
+            material.opacity = .84;
             material.depthWrite = false;
+            material.onBeforeCompile = (shader) => {
+              shader.uniforms.daisyTime = { value: 0 };
+              material.userData.daisyTimeUniform = shader.uniforms.daisyTime;
+              const hologramFragment = [
+                'float daisyFresnel = pow(1.0 - max(dot(normalize(normal), normalize(-vViewPosition)), 0.0), 2.35);',
+                'float daisyScan = 0.5 + 0.5 * sin((gl_FragCoord.y + daisyTime * 18.0) * 0.72);',
+                'outgoingLight += vec3(0.012, 0.105, 0.135) * daisyFresnel;',
+                'outgoingLight += vec3(0.0, 0.008, 0.012) * daisyScan;',
+                '#include <output_fragment>'
+              ].join('\n');
+              shader.fragmentShader = shader.fragmentShader.replace('#include <output_fragment>', hologramFragment);
+            };
+            material.customProgramCacheKey = () => 'daisy-hologram-v2';
+            hologramMaterials.push(material);
             return material;
           };
           object.material = Array.isArray(object.material)
             ? object.material.map(applyHologram)
             : applyHologram(object.material);
+        });
+        loadedHuman.traverse((object) => {
+          if (!(object instanceof THREE.Bone)) return;
+          const normalizedName = object.name.replace(/[^a-z0-9]/gi, '').toLowerCase();
+          if (!rightArmBone && /rightarm|armright|upperarmr|mixamorigrightarm/.test(normalizedName)) {
+            rightArmBone = object;
+            rightArmBase = object.rotation.clone();
+          }
+          if (!headBone && /^(head|mixamorighead)$/.test(normalizedName)) {
+            headBone = object;
+            headBase = object.rotation.clone();
+          }
         });
         scene.add(loadedHuman);
         // Keep only the floating glass panel and floor ring from the procedural fallback.
@@ -160,7 +191,7 @@ export function SolvexHolographicGuide() {
           if (child !== rig.panel && child !== rig.floorRing) child.visible = false;
         });
         mixer = new THREE.AnimationMixer(loadedHuman);
-        const idleClip = gltf.animations.find((clip) => /idle/i.test(clip.name));
+        const idleClip = gltf.animations.find((clip) => /idle|stand/i.test(clip.name));
         const walkClip = gltf.animations.find((clip) => /walk/i.test(clip.name));
         if (idleClip) idleAction = mixer.clipAction(idleClip);
         if (walkClip) walkAction = mixer.clipAction(walkClip);
@@ -174,6 +205,15 @@ export function SolvexHolographicGuide() {
         loadedHuman = null;
       }
     );
+    let pointerX = 0, pointerY = 0, scrollDepth = 0;
+    const onPointerMove = (event: PointerEvent) => {
+      pointerX = (event.clientX / Math.max(1, window.innerWidth) - .5) * 2;
+      pointerY = (event.clientY / Math.max(1, window.innerHeight) - .5) * 2;
+    };
+    const onScroll = () => { scrollDepth = window.scrollY || 0; };
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
     const clock = new THREE.Clock();
     let frame = 0;
     const resize = () => { const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); };
@@ -184,19 +224,42 @@ export function SolvexHolographicGuide() {
       const t = clock.elapsedTime;
       const walking = tour && !paused && TOUR[step]?.pose === 'walk';
       const touching = tour && !paused && TOUR[step]?.pose === 'touch';
-      const talking = tour && !paused && TOUR[step]?.pose !== 'walk';\n      const desiredAction = walking ? (walkAction || idleAction) : (idleAction || walkAction);
+      const talking = tour && !paused && TOUR[step]?.pose !== 'walk';
+      const desiredAction = walking ? (walkAction || idleAction) : (idleAction || walkAction);
       if (desiredAction && desiredAction !== activeAction) {
         activeAction?.fadeOut(.22);
         desiredAction.reset().fadeIn(.22).play();
         activeAction = desiredAction;
       }
-      mixer?.update(delta);\n      if (talking && (rig as typeof rig & { talkAction?: THREE.AnimationAction | null }).talkAction && activeAction !== (rig as typeof rig & { talkAction?: THREE.AnimationAction | null }).talkAction) {\n        const speechAction = (rig as typeof rig & { talkAction?: THREE.AnimationAction | null }).talkAction!;\n        activeAction?.fadeOut(.2); speechAction.reset().fadeIn(.2).play(); activeAction = speechAction;\n      } else if (!talking && activeAction === (rig as typeof rig & { talkAction?: THREE.AnimationAction | null }).talkAction && idleAction) {\n        activeAction?.fadeOut(.2); idleAction.reset().fadeIn(.2).play(); activeAction = idleAction;\n      }
+      mixer?.update(delta);
+      hologramMaterials.forEach((material) => {
+        const uniform = material.userData.daisyTimeUniform;
+        if (uniform) uniform.value = t;
+      });
+      if (rightArmBone) {
+        rightArmBone.rotation.z = rightArmBase.z + (touching ? -.62 : talking ? -.08 + .045 * Math.sin(t * 2.4) : .018 * Math.sin(t));
+        rightArmBone.rotation.x = rightArmBase.x + (touching ? -.2 : .015 * Math.sin(t * .8));
+      }
+      if (headBone) {
+        headBone.rotation.y = headBase.y + .055 * Math.sin(t * .48) + pointerX * .06;
+        headBone.rotation.x = headBase.x + .025 * Math.sin(t * .7);
+      }
+      if (talking && (rig as typeof rig & { talkAction?: THREE.AnimationAction | null }).talkAction && activeAction !== (rig as typeof rig & { talkAction?: THREE.AnimationAction | null }).talkAction) {
+        const speechAction = (rig as typeof rig & { talkAction?: THREE.AnimationAction | null }).talkAction!;
+        activeAction?.fadeOut(.2); speechAction.reset().fadeIn(.2).play(); activeAction = speechAction;
+      } else if (!talking && activeAction === (rig as typeof rig & { talkAction?: THREE.AnimationAction | null }).talkAction && idleAction) {
+        activeAction?.fadeOut(.2); idleAction.reset().fadeIn(.2).play(); activeAction = idleAction;
+      }
       rig.human.position.y = .025 * Math.sin(t * 2.1);
       rig.human.rotation.y = -.08 + .035 * Math.sin(t * .5);
       rig.human.position.x = .95 + (walking ? .08 * Math.sin(t * 3) : 0);
       if (loadedHuman) {
         loadedHuman.position.x = .95 + (walking ? .08 * Math.sin(t * 3) : 0);
-        loadedHuman.rotation.y = -.08 + .035 * Math.sin(t * .5);
+        loadedHuman.rotation.y = -.08 + .035 * Math.sin(t * .5) + pointerX * .075;
+        loadedHuman.position.y = .018 * Math.sin(t * 1.6);
+        camera.position.x += ((.45 + pointerX * .13) - camera.position.x) * .035;
+        camera.position.y += ((1.42 - pointerY * .075 - Math.min(scrollDepth, 8000) * .000012) - camera.position.y) * .025;
+        camera.lookAt(.45 + pointerX * .035, 1.05 - pointerY * .025, 0);
       }
       rig.legs[0].rotation.x = walking ? Math.sin(t * 5) * .48 : .025 * Math.sin(t * 1.2);
       rig.legs[1].rotation.x = walking ? -Math.sin(t * 5) * .48 : -.025 * Math.sin(t * 1.2);
@@ -210,10 +273,20 @@ export function SolvexHolographicGuide() {
       renderer.render(scene, camera);
     };
     animate();
-    return () => { disposed = true; mixer?.stopAllAction(); cancelAnimationFrame(frame); observer.disconnect(); renderer.dispose(); scene.traverse(o => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); const m = o.material; if (Array.isArray(m)) m.forEach(v => v.dispose()); else m.dispose(); } }); rigRef.current = null; };
+    return () => { disposed = true; window.removeEventListener('pointermove', onPointerMove); window.removeEventListener('scroll', onScroll); mixer?.stopAllAction(); cancelAnimationFrame(frame); observer.disconnect(); renderer.dispose(); scene.traverse(o => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); const m = o.material; if (Array.isArray(m)) m.forEach(v => v.dispose()); else m.dispose(); } }); rigRef.current = null; };
   }, [tour, paused, step]);
 
-  const speak = (line: string) => {\n    if (!voice || !('speechSynthesis' in window)) return;\n    const synth = window.speechSynthesis; synth.cancel();\n    const utterance = new SpeechSynthesisUtterance(line);\n    const voices = synth.getVoices();\n    const preferred = /samantha|ava|jenny|aria|zira|sara|female|google us english/i;\n    const english = voices.filter(v => /^en(-|_)/i.test(v.lang));\n    utterance.voice = english.find(v => preferred.test(v.name)) || english.find(v => /natural|neural|enhanced/i.test(v.name)) || english[0] || null;\n    utterance.rate = 0.98; utterance.pitch = 1.06; utterance.volume = 0.94;\n    synth.speak(utterance);\n  };
+  const speak = (line: string) => {
+    if (!voice || !('speechSynthesis' in window)) return;
+    const synth = window.speechSynthesis; synth.cancel();
+    const utterance = new SpeechSynthesisUtterance(line);
+    const voices = synth.getVoices();
+    const preferred = /samantha|ava|jenny|aria|zira|sara|female|google.*(us|english)|microsoft.*(jenny|aria)/i;
+    const english = voices.filter(v => /^en(-|_)/i.test(v.lang));
+    utterance.voice = english.find(v => preferred.test(v.name)) || english.find(v => /natural|neural|enhanced/i.test(v.name)) || english[0] || null;
+    utterance.rate = 0.96; utterance.pitch = 1.02; utterance.volume = 0.96;
+    synth.speak(utterance);
+  };
   const stop = () => { setTour(false); setPaused(false); if ('speechSynthesis' in window) window.speechSynthesis.cancel(); };
   const start = () => { setIsOpen(true); if (step >= TOUR.length - 1) setStep(0); setPaused(false); setTour(true); };
 
@@ -242,21 +315,21 @@ export function SolvexHolographicGuide() {
 
   return <div className="fixed inset-0 z-[65] pointer-events-none" data-guide-ui>
     <style>{`
-      .solvex-3d-stage{position:absolute;right:clamp(0px,5vw,76px);top:7vh;width:clamp(260px,39vw,520px);height:78vh;pointer-events:none;filter:drop-shadow(0 0 22px #22d3ee33);animation:solvex-3d-arrive 1.7s cubic-bezier(.2,.8,.2,1) both}
+      .solvex-3d-stage{position:absolute;right:clamp(0px,5vw,76px);top:7vh;width:clamp(260px,39vw,520px);height:82vh;pointer-events:none;filter:drop-shadow(0 0 28px #22d3ee40) drop-shadow(0 0 7px #b7f7ff22);animation:solvex-3d-arrive 1.7s cubic-bezier(.2,.8,.2,1) both}
       .solvex-3d-stage canvas{width:100%;height:100%;display:block}
       .solvex-3d-caption{position:absolute;left:clamp(12px,4vw,62px);bottom:clamp(12px,4vh,42px);width:min(520px,calc(100vw - 24px));pointer-events:auto;padding:15px 18px;border-left:2px solid #67e8f9;background:linear-gradient(90deg,#020c16ed,#020c1680,transparent);backdrop-filter:blur(6px);color:#e8fbff}
       .solvex-3d-kicker{font:10px ui-monospace,monospace;letter-spacing:.2em;color:#67e8f9}.solvex-3d-line{font-size:clamp(12px,1.25vw,16px);line-height:1.6;margin-top:7px}
       .solvex-3d-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:11px}.solvex-3d-actions button{pointer-events:auto;border:1px solid #67e8f966;background:#03101de8;color:#dffcff;border-radius:999px;padding:8px 11px;font-size:10px;cursor:pointer}.solvex-3d-actions button:hover{border-color:#a5f3fc;box-shadow:0 0 14px #22d3ee44}
       .solvex-3d-chat{display:flex;gap:7px;margin-top:9px}.solvex-3d-chat input{min-width:0;flex:1;background:#020617ed;border:1px solid #67e8f966;border-radius:8px;padding:9px;color:white;font-size:12px}
       @keyframes solvex-3d-arrive{from{opacity:0;transform:translateX(90px) scale(.9)}to{opacity:1;transform:translateX(0) scale(1)}}
-      @media(max-width:700px){.solvex-3d-stage{right:-42px;top:3vh;width:clamp(235px,76vw,330px);height:52vh;opacity:.92}.solvex-3d-caption{left:9px;bottom:9px;width:calc(100vw - 18px);padding:11px 12px;background:#020c16ed}.solvex-3d-line{font-size:12px;max-width:45ch}}
+      @media(max-width:700px){.solvex-3d-stage{right:-42px;top:3vh;width:clamp(235px,76vw,330px);height:58vh;opacity:.96}.solvex-3d-caption{left:9px;bottom:9px;width:calc(100vw - 18px);padding:11px 12px;background:#020c16ed}.solvex-3d-line{font-size:12px;max-width:45ch}}
       @media(prefers-reduced-motion:reduce){.solvex-3d-stage{animation:none}}
     `}</style>
     <div className="solvex-3d-stage" aria-label="Daisy, the interactive three-dimensional female SOLVEX holographic guide"><canvas ref={canvasRef}/></div>
     <section className="solvex-3d-caption" aria-label="SOLVEX holographic guide" aria-live="polite">
       <div className="solvex-3d-kicker">SOLVEX // {tour ? TOUR[step]?.label : 'INFINITE SPACE SOLUTION ENGINE'}</div>
       <div className="solvex-3d-line">{caption}</div>
-      <div style={{fontSize:9,opacity:.55,marginTop:5}}>DAISY · FEMALE HOLOGRAPHIC GUIDE</div>
+      <div style={{fontSize:9,opacity:.55,marginTop:5}}>DAISY · LIVE HOLOGRAPHIC PRESENCE</div>
       <div className="solvex-3d-actions">
         {!tour ? <button onClick={start}><Play size={12} style={{display:'inline'}}/> {step ? 'RESUME WALKTHROUGH' : 'BEGIN WALKTHROUGH'}</button> : <>
           <button onClick={() => { setPaused(v => !v); if ('speechSynthesis' in window) paused ? window.speechSynthesis.resume() : window.speechSynthesis.pause(); }}>{paused ? <Play size={12} style={{display:'inline'}}/> : <Pause size={12} style={{display:'inline'}}/>} {paused ? 'RESUME' : 'PAUSE'}</button>
