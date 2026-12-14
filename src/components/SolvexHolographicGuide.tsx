@@ -264,6 +264,8 @@ export function SolvexHolographicGuide({
     event?.preventDefault();
     const question = draft.trim();
     if (!question || isThinking) return;
+    stopTour();
+    setIsOpen(true);
     setDraft('');
     setMessages((items) => [...items, { role: 'visitor', text: question }]);
     setIsThinking(true);
@@ -289,6 +291,8 @@ export function SolvexHolographicGuide({
   };
 
   const startListening = () => {
+    stopTour();
+    setIsOpen(true);
     const speechWindow = window as unknown as {
       SpeechRecognition?: SpeechRecognitionConstructor;
       webkitSpeechRecognition?: SpeechRecognitionConstructor;
@@ -325,6 +329,7 @@ export function SolvexHolographicGuide({
   };
 
   const skipStep = () => {
+    setIsPaused(false);
     if (activeStep >= TOUR.length - 1) {
       stopTour();
       return;
