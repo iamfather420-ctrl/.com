@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MessageCircle, Pause, Play, RotateCcw, Send, Volume2, VolumeX, X } from 'lucide-react';
 
 const TOUR = [
@@ -113,19 +114,88 @@ export function SolvexHolographicGuide() {
     const rim = new THREE.PointLight(0x00cfff, 32, 9); rim.position.set(2, 2.5, -1); scene.add(rim);
     const fill = new THREE.PointLight(0x168bff, 16, 8); fill.position.set(-3, 1, 2); scene.add(fill);
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshBasicMaterial({ color: 0x020b14, transparent: true, opacity: .02 })); floor.rotation.x = -Math.PI / 2; floor.position.y = -.01; scene.add(floor);
+    // Procedural hologram remains as a resilient fallback while the textured character loads.
     const rig = makeHumanoid(scene); rigRef.current = rig;
+    const gltfLoader = new GLTFLoader();
+    let loadedHuman: THREE.Group | null = null;
+    let mixer: THREE.AnimationMixer | null = null;
+    let idleAction: THREE.AnimationAction | null = null;
+    let walkAction: THREE.AnimationAction | null = null;
+    let activeAction: THREE.AnimationAction | null = null;
+    gltfLoader.load(
+      'https://bake3d.ai/samples/free/bake3d-person-animated.glb',
+      (gltf) => {
+        loadedHuman = gltf.scene;
+        const bounds = new THREE.Box3().setFromObject(loadedHuman);
+        const height = Math.max(.01, bounds.max.y - bounds.min.y);
+        loadedHuman.scale.setScalar(1.82 / height);
+        const scaledBounds = new THREE.Box3().setFromObject(loadedHuman);
+        loadedHuman.position.set(.95, -scaledBounds.min.y, 0);
+        loadedHuman.rotation.y = 0;
+        loadedHuman.traverse((object) => {
+          if (!(object instanceof THREE.Mesh)) return;
+          object.castShadow = true;
+          object.receiveShadow = true;
+          const applyHologram = (source: THREE.Material) => {
+            const material = source.clone() as THREE.MeshStandardMaterial;
+            if ('emissive' in material) {
+              material.emissive = new THREE.Color(0x078eae);
+              material.emissiveIntensity = 1.05;
+            }
+            if ('color' in material) material.color.lerp(new THREE.Color(0x9cefff), .22);
+            material.transparent = true;
+            material.opacity = .76;
+            material.depthWrite = false;
+            return material;
+          };
+          object.material = Array.isArray(object.material)
+            ? object.material.map(applyHologram)
+            : applyHologram(object.material);
+        });
+        scene.add(loadedHuman);
+        // Keep only the floating glass panel and floor ring from the procedural fallback.
+        rig.human.children.forEach((child) => {
+          if (child !== rig.panel && child !== rig.floorRing) child.visible = false;
+        });
+        mixer = new THREE.AnimationMixer(loadedHuman);
+        const idleClip = gltf.animations.find((clip) => /idle/i.test(clip.name));
+        const walkClip = gltf.animations.find((clip) => /walk/i.test(clip.name));
+        if (idleClip) idleAction = mixer.clipAction(idleClip);
+        if (walkClip) walkAction = mixer.clipAction(walkClip);
+        activeAction = idleAction || walkAction;
+        activeAction?.play();
+      },
+      undefined,
+      () => {
+        // Keep the built-in 3D figure visible if the external asset cannot be reached.
+        if (loadedHuman) scene.remove(loadedHuman);
+        loadedHuman = null;
+      }
+    );
     const clock = new THREE.Clock();
     let frame = 0;
     const resize = () => { const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); };
     const observer = new ResizeObserver(resize); observer.observe(canvas); resize();
     const animate = () => {
       frame = requestAnimationFrame(animate);
-      const t = clock.getElapsedTime();
+      const delta = clock.getDelta();
+      const t = clock.elapsedTime;
       const walking = tour && !paused && TOUR[step]?.pose === 'walk';
       const touching = tour && !paused && TOUR[step]?.pose === 'touch';
+      const desiredAction = walking ? (walkAction || idleAction) : (idleAction || walkAction);
+      if (desiredAction && desiredAction !== activeAction) {
+        activeAction?.fadeOut(.22);
+        desiredAction.reset().fadeIn(.22).play();
+        activeAction = desiredAction;
+      }
+      mixer?.update(delta);
       rig.human.position.y = .025 * Math.sin(t * 2.1);
       rig.human.rotation.y = -.08 + .035 * Math.sin(t * .5);
       rig.human.position.x = .95 + (walking ? .08 * Math.sin(t * 3) : 0);
+      if (loadedHuman) {
+        loadedHuman.position.x = .95 + (walking ? .08 * Math.sin(t * 3) : 0);
+        loadedHuman.rotation.y = -.08 + .035 * Math.sin(t * .5);
+      }
       rig.legs[0].rotation.x = walking ? Math.sin(t * 5) * .48 : .025 * Math.sin(t * 1.2);
       rig.legs[1].rotation.x = walking ? -Math.sin(t * 5) * .48 : -.025 * Math.sin(t * 1.2);
       rig.arms[0].rotation.z = walking ? -.22 + Math.sin(t * 5) * .2 : .05;
@@ -184,6 +254,7 @@ export function SolvexHolographicGuide() {
     <section className="solvex-3d-caption" aria-label="SOLVEX holographic guide" aria-live="polite">
       <div className="solvex-3d-kicker">SOLVEX // {tour ? TOUR[step]?.label : 'INFINITE SPACE SOLUTION ENGINE'}</div>
       <div className="solvex-3d-line">{caption}</div>
+      <div style={{fontSize:9,opacity:.55,marginTop:5}}>3D character: “Old Man” by Bake3D · CC BY 4.0 · holographic adaptation</div>
       <div className="solvex-3d-actions">
         {!tour ? <button onClick={start}><Play size={12} style={{display:'inline'}}/> {step ? 'RESUME WALKTHROUGH' : 'BEGIN WALKTHROUGH'}</button> : <>
           <button onClick={() => { setPaused(v => !v); if ('speechSynthesis' in window) paused ? window.speechSynthesis.resume() : window.speechSynthesis.pause(); }}>{paused ? <Play size={12} style={{display:'inline'}}/> : <Pause size={12} style={{display:'inline'}}/>} {paused ? 'RESUME' : 'PAUSE'}</button>
