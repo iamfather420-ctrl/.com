@@ -12,7 +12,6 @@ import { CartDrawer } from './components/CartDrawer';
 import { ContactSection } from './components/ContactSection';
 import { Footer } from './components/Footer';
 import { LegalDocumentType, LegalModal } from './components/LegalModal';
-import { SolvexHolographicGuide } from './components/SolvexHolographicGuide';
 import { CAPABILITIES } from './data/solvexContent';
 import {
   CartItem,
@@ -408,9 +407,6 @@ export default function App() {
         documentType={legalDoc}
         onClose={() => setLegalDoc(null)}
       />
-
-      {/* Interactive holographic guide; presentation only, no operational authority. */}
-      <SolvexHolographicGuide />
     </div>
   );
 }
