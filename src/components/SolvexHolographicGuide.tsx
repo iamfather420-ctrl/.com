@@ -4,14 +4,14 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MessageCircle, Pause, Play, RotateCcw, Send, Volume2, VolumeX, X } from 'lucide-react';
 
 const TOUR = [
-  { id: 'home', label: 'WELCOME', line: 'Welcome to SOLVEX — the Infinite Space Solution Engine. Let me show you how this environment works.', pose: 'present' },
-  { id: 'singularity', label: 'THE BIG PICTURE', line: 'SOLVEX is designed to turn difficult business problems into structured, verifiable solutions.', pose: 'walk' },
-  { id: 'about', label: 'WHAT IS SOLVEX', line: 'We begin with the problem itself, not a predefined application. The solution is shaped around the real need and its constraints.', pose: 'touch' },
-  { id: 'philosophy', label: 'GOVERNING PRINCIPLES', line: 'Capability is not authority. Authority is not authorization. Authorization is not execution. Information is not proof.', pose: 'present' },
-  { id: 'technology', label: 'THE ENGINE', line: 'Problem intake, paradox processing, solution development, variable separation, independent verification, verdict, and only then authorized software generation.', pose: 'touch' },
-  { id: 'capabilities', label: 'CAPABILITIES', line: 'These are capabilities SOLVEX is designed to provide, not claims that a customer result has already been verified.', pose: 'present' },
-  { id: 'marketplace', label: 'THE MARKETPLACE', line: 'The marketplace is intentionally empty. Only solutions that qualify through testing, verification, and release approval will appear here. Proof before purchase.', pose: 'touch' },
-  { id: 'contact', label: 'NEXT STEPS', line: 'If you have a business problem or partnership question, the contact section is the place to begin. Thank you for exploring SOLVEX.', pose: 'present' },
+  { id: 'home', label: 'WELCOME', line: 'Hi, welcome. I’m Daisy, and I’ll be your guide through SOLVEX. We can take a look around together.', pose: 'present' },
+  { id: 'singularity', label: 'THE BIG PICTURE', line: 'At its heart, SOLVEX starts with a real business problem and works toward a solution that can be tested and verified.', pose: 'walk' },
+  { id: 'about', label: 'WHAT IS SOLVEX', line: 'Rather than asking you to squeeze a problem into existing software, we start with what you actually need. Then we work through the constraints together.', pose: 'touch' },
+  { id: 'philosophy', label: 'GOVERNING PRINCIPLES', line: 'One important distinction: having a capability doesn’t automatically mean it’s authorized to run. And a claim isn’t the same thing as proof.', pose: 'present' },
+  { id: 'technology', label: 'THE ENGINE', line: 'The process begins with your problem, moves through the paradox engine and solution development, and then into independent verification. Software only moves forward when the required checks and approvals are in place.', pose: 'touch' },
+  { id: 'capabilities', label: 'CAPABILITIES', line: 'Here’s what the system is built to do. I’ll distinguish designed capabilities from results that have actually been verified.', pose: 'present' },
+  { id: 'marketplace', label: 'THE MARKETPLACE', line: 'You’ll notice the marketplace is empty right now. That’s intentional. A solution only belongs here after it has passed the required testing, verification, and release approval. No guesswork—proof before purchase.', pose: 'touch' },
+  { id: 'contact', label: 'NEXT STEPS', line: 'If you have a business problem or want to talk about working together, the contact section is a good place to start. Thanks for spending a little time with me.', pose: 'present' },
 ];
 
 function answerFromSite(question: string) {
@@ -19,8 +19,8 @@ function answerFromSite(question: string) {
   if (/market|product|buy|purchase/.test(q)) return 'The marketplace is intentionally empty. Only solutions that pass testing, verification, and release approval will be listed.';
   if (/proof|verify|evidence|receipt|test/.test(q)) return 'A proposed solution is not automatically proof. Evidence must be independently evaluated. This guide cannot create receipts or claim a completed run.';
   if (/submit|problem|intake/.test(q)) return 'Use the Submit a Business Problem link on this page to open the protected SOLVEX terminal. This guide cannot submit or execute work.';
-  if (/daisy/.test(q)) return 'This is the SOLVEX website guide. Daisy Haminja is separate and is not connected to this guide.';
-  return 'SOLVEX starts with the business problem, develops a solution, separates variables, and submits it for independent verification. Generated software requires separate testing and authorization.';
+  if (/daisy/.test(q)) return 'I’m Daisy, your guide on the SOLVEX site. The separate Daisy Haminja operating-system project isn’t connected to this walkthrough.';
+  return 'The short version is: SOLVEX starts with the problem, develops a solution, and has that solution independently checked. Any software generated from it still needs its own testing and authorization.';
 }
 
 function capsule(radius: number, length: number, material: THREE.Material) {
@@ -31,9 +31,9 @@ function capsule(radius: number, length: number, material: THREE.Material) {
 }
 
 function makeHumanoid(scene: THREE.Scene) {
-  const cyan = new THREE.MeshPhysicalMaterial({ color: 0x9ff8ff, emissive: 0x13b9d5, emissiveIntensity: 1.55, metalness: .22, roughness: .18, transmission: .28, thickness: .8, transparent: true, opacity: .68, clearcoat: 1 });
-  const bright = new THREE.MeshStandardMaterial({ color: 0xdfffff, emissive: 0x49dff5, emissiveIntensity: 2.5, metalness: .1, roughness: .2, transparent: true, opacity: .9 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x07506a, emissive: 0x087d9b, emissiveIntensity: .9, metalness: .6, roughness: .25, transparent: true, opacity: .7 });
+  const cyan = new THREE.MeshPhysicalMaterial({ color: 0xf0d8c8, emissive: 0x087b91, emissiveIntensity: .45, metalness: .08, roughness: .34, transmission: .08, thickness: .45, transparent: true, opacity: .84, clearcoat: .35 });
+  const bright = new THREE.MeshStandardMaterial({ color: 0xf8e9e1, emissive: 0x35b9c9, emissiveIntensity: .75, metalness: .05, roughness: .28, transparent: true, opacity: .92 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x26364a, emissive: 0x075b70, emissiveIntensity: .35, metalness: .28, roughness: .34, transparent: true, opacity: .82 });
   const human = new THREE.Group();
   human.position.set(.95, 0, 0);
   scene.add(human);
@@ -93,7 +93,7 @@ export function SolvexHolographicGuide() {
   const [voice, setVoice] = useState(true);
   const [chat, setChat] = useState(false);
   const [question, setQuestion] = useState('');
-  const [caption, setCaption] = useState('I am your SOLVEX guide. I can walk you through this environment or answer a question.');
+  const [caption, setCaption] = useState('Hi, I’m Daisy. I can show you around, or you can ask me anything about what you’re seeing.');
   const manualScroll = useRef(false);
 
   useEffect(() => {
@@ -144,9 +144,9 @@ export function SolvexHolographicGuide() {
               material.emissive = new THREE.Color(0x078eae);
               material.emissiveIntensity = 1.05;
             }
-            if ('color' in material) material.color.lerp(new THREE.Color(0x9cefff), .22);
+            // Preserve the model's original skin, hair, and clothing palette; the hologram comes from light, not a blue color wash.
             material.transparent = true;
-            material.opacity = .76;
+            material.opacity = .86;
             material.depthWrite = false;
             return material;
           };
@@ -184,13 +184,13 @@ export function SolvexHolographicGuide() {
       const t = clock.elapsedTime;
       const walking = tour && !paused && TOUR[step]?.pose === 'walk';
       const touching = tour && !paused && TOUR[step]?.pose === 'touch';
-      const desiredAction = walking ? (walkAction || idleAction) : (idleAction || walkAction);
+      const talking = tour && !paused && TOUR[step]?.pose !== 'walk';\n      const desiredAction = walking ? (walkAction || idleAction) : (idleAction || walkAction);
       if (desiredAction && desiredAction !== activeAction) {
         activeAction?.fadeOut(.22);
         desiredAction.reset().fadeIn(.22).play();
         activeAction = desiredAction;
       }
-      mixer?.update(delta);
+      mixer?.update(delta);\n      if (talking && (rig as typeof rig & { talkAction?: THREE.AnimationAction | null }).talkAction && activeAction !== (rig as typeof rig & { talkAction?: THREE.AnimationAction | null }).talkAction) {\n        const speechAction = (rig as typeof rig & { talkAction?: THREE.AnimationAction | null }).talkAction!;\n        activeAction?.fadeOut(.2); speechAction.reset().fadeIn(.2).play(); activeAction = speechAction;\n      } else if (!talking && activeAction === (rig as typeof rig & { talkAction?: THREE.AnimationAction | null }).talkAction && idleAction) {\n        activeAction?.fadeOut(.2); idleAction.reset().fadeIn(.2).play(); activeAction = idleAction;\n      }
       rig.human.position.y = .025 * Math.sin(t * 2.1);
       rig.human.rotation.y = -.08 + .035 * Math.sin(t * .5);
       rig.human.position.x = .95 + (walking ? .08 * Math.sin(t * 3) : 0);
@@ -213,7 +213,7 @@ export function SolvexHolographicGuide() {
     return () => { disposed = true; mixer?.stopAllAction(); cancelAnimationFrame(frame); observer.disconnect(); renderer.dispose(); scene.traverse(o => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); const m = o.material; if (Array.isArray(m)) m.forEach(v => v.dispose()); else m.dispose(); } }); rigRef.current = null; };
   }, [tour, paused, step]);
 
-  const speak = (line: string) => { if (!voice || !('speechSynthesis' in window)) return; window.speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(line); u.rate = .96; u.pitch = .95; window.speechSynthesis.speak(u); };
+  const speak = (line: string) => {\n    if (!voice || !('speechSynthesis' in window)) return;\n    const synth = window.speechSynthesis; synth.cancel();\n    const utterance = new SpeechSynthesisUtterance(line);\n    const voices = synth.getVoices();\n    const preferred = /samantha|ava|jenny|aria|zira|sara|female|google us english/i;\n    const english = voices.filter(v => /^en(-|_)/i.test(v.lang));\n    utterance.voice = english.find(v => preferred.test(v.name)) || english.find(v => /natural|neural|enhanced/i.test(v.name)) || english[0] || null;\n    utterance.rate = 0.98; utterance.pitch = 1.06; utterance.volume = 0.94;\n    synth.speak(utterance);\n  };
   const stop = () => { setTour(false); setPaused(false); if ('speechSynthesis' in window) window.speechSynthesis.cancel(); };
   const start = () => { setIsOpen(true); if (step >= TOUR.length - 1) setStep(0); setPaused(false); setTour(true); };
 
@@ -225,7 +225,7 @@ export function SolvexHolographicGuide() {
     const target = document.getElementById(item.id);
     if (target) { manualScroll.current = true; target.scrollIntoView({ behavior: 'smooth', block: 'start' }); window.setTimeout(() => { manualScroll.current = false; }, 1600); }
     speak(item.line);
-    const timer = window.setTimeout(() => { if (step >= TOUR.length - 1) stop(); else setStep(v => v + 1); }, Math.max(6500, item.line.length * 58));
+    const timer = window.setTimeout(() => { if (step >= TOUR.length - 1) stop(); else setStep(v => v + 1); }, Math.max(7200, item.line.length * 66));
     return () => { window.clearTimeout(timer); if ('speechSynthesis' in window) window.speechSynthesis.cancel(); };
   }, [tour, paused, step, voice]);
 
@@ -238,7 +238,7 @@ export function SolvexHolographicGuide() {
   useEffect(() => () => { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); }, []);
   const ask = (event: FormEvent) => { event.preventDefault(); const q = question.trim(); if (!q) return; stop(); const a = answerFromSite(q); setCaption(a); setQuestion(''); setChat(true); speak(a); };
 
-  if (!isOpen) return <button className="fixed bottom-5 right-5 z-[80] rounded-full border border-cyan-300/60 bg-slate-950/90 px-5 py-3 text-xs font-semibold tracking-widest text-cyan-100 shadow-[0_0_28px_#22d3ee44]" onClick={() => setIsOpen(true)}>✧ MEET YOUR GUIDE</button>;
+  if (!isOpen) return <button className="fixed bottom-5 right-5 z-[80] rounded-full border border-cyan-300/60 bg-slate-950/90 px-5 py-3 text-xs font-semibold tracking-widest text-cyan-100 shadow-[0_0_28px_#22d3ee44]" onClick={() => setIsOpen(true)}>✧ MEET DAISY</button>;
 
   return <div className="fixed inset-0 z-[65] pointer-events-none" data-guide-ui>
     <style>{`
@@ -252,11 +252,11 @@ export function SolvexHolographicGuide() {
       @media(max-width:700px){.solvex-3d-stage{right:-42px;top:3vh;width:clamp(235px,76vw,330px);height:52vh;opacity:.92}.solvex-3d-caption{left:9px;bottom:9px;width:calc(100vw - 18px);padding:11px 12px;background:#020c16ed}.solvex-3d-line{font-size:12px;max-width:45ch}}
       @media(prefers-reduced-motion:reduce){.solvex-3d-stage{animation:none}}
     `}</style>
-    <div className="solvex-3d-stage" aria-label="Interactive three-dimensional SOLVEX holographic representative"><canvas ref={canvasRef}/></div>
+    <div className="solvex-3d-stage" aria-label="Daisy, the interactive three-dimensional female SOLVEX holographic guide"><canvas ref={canvasRef}/></div>
     <section className="solvex-3d-caption" aria-label="SOLVEX holographic guide" aria-live="polite">
       <div className="solvex-3d-kicker">SOLVEX // {tour ? TOUR[step]?.label : 'INFINITE SPACE SOLUTION ENGINE'}</div>
       <div className="solvex-3d-line">{caption}</div>
-      <div style={{fontSize:9,opacity:.55,marginTop:5}}>3D character: “Old Man” by Bake3D · CC BY 4.0 · holographic adaptation</div>
+      <div style={{fontSize:9,opacity:.55,marginTop:5}}>DAISY · FEMALE HOLOGRAPHIC GUIDE</div>
       <div className="solvex-3d-actions">
         {!tour ? <button onClick={start}><Play size={12} style={{display:'inline'}}/> {step ? 'RESUME WALKTHROUGH' : 'BEGIN WALKTHROUGH'}</button> : <>
           <button onClick={() => { setPaused(v => !v); if ('speechSynthesis' in window) paused ? window.speechSynthesis.resume() : window.speechSynthesis.pause(); }}>{paused ? <Play size={12} style={{display:'inline'}}/> : <Pause size={12} style={{display:'inline'}}/>} {paused ? 'RESUME' : 'PAUSE'}</button>
