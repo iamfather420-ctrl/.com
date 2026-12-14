@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const source = 'https://bake3d.ai/samples/free/bake3d-person-animated.glb';
+const source = 'https://grab3d.com/dl/woman-rigged/woman-rigged.glb';
 const destination = resolve(dirname(fileURLToPath(import.meta.url)), '../public/models/solvex-guide.glb');
 
 const response = await fetch(source, {
@@ -15,7 +15,7 @@ if (!response.ok) {
 }
 
 const bytes = Buffer.from(await response.arrayBuffer());
-if (bytes.length < 1024 || bytes.length > 25 * 1024 * 1024) {
+if (bytes.length < 20 * 1024 || bytes.length > 30 * 1024 * 1024) {
   throw new Error(`Unexpected SOLVEX model size: ${bytes.length} bytes`);
 }
 if (bytes.toString('ascii', 0, 4) !== 'glTF') {
