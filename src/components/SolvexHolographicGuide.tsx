@@ -500,7 +500,7 @@ export function SolvexHolographicGuide({
   const [facingRight, setFacingRight] = useState(false);
   const [pointLookStyle, setPointLookStyle] = useState<'headTurn' | 'sidewaysLook'>('headTurn');
   const [moodSection, setMoodSection] = useState<WalkthroughSectionId>('home');
-  const [avatarScale, setAvatarScale] = useState(1.0);
+  const [avatarScale, setAvatarScale] = useState(0.75);
   const [isAvatarVisible, setIsAvatarVisible] = useState(true);
   const [isListening, setIsListening] = useState(false);
   const [isIdleMode, setIsIdleMode] = useState(false);
@@ -532,7 +532,7 @@ export function SolvexHolographicGuide({
   const isProgrammaticScrollRef = useRef(false);
   const smoothScrollRafRef = useRef<number | null>(null);
 
-  const avatarScaleRef = useRef(1.0);
+  const avatarScaleRef = useRef(0.75);
   const isAvatarVisibleRef = useRef(true);
   const isListeningRef = useRef(false);
   const userCustomXRef = useRef<number | null>(null);
@@ -577,7 +577,7 @@ export function SolvexHolographicGuide({
     active: boolean;
     startDist: number;
     startScale: number;
-  }>({ active: false, startDist: 0, startScale: 1.0 });
+  }>({ active: false, startDist: 0, startScale: 0.75 });
 
   // Hover curiosity tracking & idle habit refs
   const hoverTimerRef = useRef<number | null>(null);
@@ -1192,9 +1192,9 @@ export function SolvexHolographicGuide({
       }
 
       if (/\b(normal size|reset size|regular size|default size)\b/i.test(lower)) {
-        avatarScaleRef.current = 1.0;
-        setAvatarScale(1.0);
-        canvasRef.current?.setAvatarScale(1.0);
+        avatarScaleRef.current = 0.75;
+        setAvatarScale(0.75);
+        canvasRef.current?.setAvatarScale(0.75);
         setTargetDepthZ(0.2);
         setGestureOverride('welcome');
         speakNaturalNote('Back to normal size.', undefined, true);
