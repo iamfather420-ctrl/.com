@@ -414,6 +414,7 @@ interface SolvexHolographicGuideProps {
   onOpenCart?: () => void;
   onCloseCart?: () => void;
   onOpenLegal?: (docType: LegalDocumentType) => void;
+  onWalkthroughComplete?: () => void;
 }
 
 export function SolvexHolographicGuide({
@@ -422,6 +423,7 @@ export function SolvexHolographicGuide({
   onOpenCart,
   onCloseCart,
   onOpenLegal,
+  onWalkthroughComplete,
 }: SolvexHolographicGuideProps) {
   const intelligence = useMemo(
     () => createHologramIntelligence(daisyConfig),
@@ -469,6 +471,9 @@ export function SolvexHolographicGuide({
   const virtualTimeRef = useRef(0);
   const lastTickTimeRef = useRef(0);
   const walkthroughStatusRef = useRef<'playing' | 'paused' | 'completed'>('playing');
+  const walkthroughCompletionNotifiedRef = useRef(false);
+  const onWalkthroughCompleteRef = useRef(onWalkthroughComplete);
+  onWalkthroughCompleteRef.current = onWalkthroughComplete;
   const isAudioActuallyPlayingRef = useRef(false);
   const isSynthSpeakingRef = useRef(false);
   const isProgrammaticScrollRef = useRef(false);
@@ -679,6 +684,20 @@ export function SolvexHolographicGuide({
     },
     [scheduleIdleHabit, stopSynthSpeech]
   );
+
+  const finishWalkthrough = useCallback(() => {
+    if (walkthroughCompletionNotifiedRef.current) return;
+    walkthroughCompletionNotifiedRef.current = true;
+    walkthroughStatusRef.current = 'completed';
+    isAudioActuallyPlayingRef.current = false;
+    setIsSpeaking(false);
+    setHighlightedElement(null);
+    setGestureOverride('welcome');
+    speakNaturalNote(
+      "All right! You've seen the introduction. Now let's step into the SOLVEX operational terminal. I'll show you where to make a business inquiry, submit a problem, explore the guest portal, and understand the proof terminal. I'm right here if you need me.",
+      () => onWalkthroughCompleteRef.current?.()
+    );
+  }, [setHighlightedElement, speakNaturalNote]);
 
   const smoothScrollToSection = useCallback(
     (
@@ -1574,17 +1593,7 @@ export function SolvexHolographicGuide({
     };
 
     const handlePart2Ended = () => {
-      isAudioActuallyPlayingRef.current = false;
-      setIsSpeaking(false);
-      setHighlightedElement(null);
-      canvasRef.current?.setVocalFeatures({
-        jawOpen: 0,
-        lipWidth: 0.45,
-        vocalEnergy: 0,
-      });
-      walkthroughStatusRef.current = 'completed';
-      setGestureOverride('welcome');
-      scheduleIdleHabit();
+      finishWalkthrough();
     };
 
     const handlePause = () => {
@@ -1644,7 +1653,7 @@ export function SolvexHolographicGuide({
   }, [
     applyCue,
     attemptPlayDaisyAudio,
-    scheduleIdleHabit,
+    finishWalkthrough,
     setHighlightedElement,
     stopSynthSpeech,
   ]);
@@ -1829,13 +1838,7 @@ export function SolvexHolographicGuide({
         } else {
           currentT += dt;
           virtualTimeRef.current = currentT;
-          if (currentT >= TOUR_DURATION_SECONDS) {
-            walkthroughStatusRef.current = 'completed';
-            setIsSpeaking(false);
-            setHighlightedElement(null);
-            setGestureOverride('welcome');
-            scheduleIdleHabit();
-          }
+          if (currentT >= TOUR_DURATION_SECONDS) finishWalkthrough();
         }
 
         let targetCueIdx = 0;
