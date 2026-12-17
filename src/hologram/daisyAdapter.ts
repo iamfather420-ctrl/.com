@@ -1,4 +1,3 @@
-import { CATALOG_PRODUCTS } from '../data/catalog';
 import { ARCHITECTURE_SPECS } from '../data/solvexContent';
 
 export type WalkthroughSectionId =
@@ -8,8 +7,7 @@ export type WalkthroughSectionId =
   | 'philosophy'
   | 'technology'
   | 'capabilities'
-  | 'marketplace'
-  | 'contact';
+  | 'marketplace';
 
 export type HologramGesture =
   | 'arrive'
@@ -95,7 +93,7 @@ export const WALKTHROUGH_STOPS: readonly WalkthroughStop[] = [
     panelDetail: 'Problem -> Solution -> Independent Verification -> JIT Software',
     gesture: 'pointLeft',
     spokenText:
-      'Here you can compare conventional application-first software against the SOLVEX problem-first path. Notice the boundary: this public site at uarefake.com presents the company and marketplace, while operational execution and software testing remain strictly separated inside uarefake.space.',
+      'Here you can compare conventional application-first software against the SOLVEX problem-first path. Notice the boundary: this public site at uarefake.com presents the public introduction, while business inquiries, problem submission, guest access, and proof-terminal workflows belong inside the separate uarefake.space environment.',
     simpleText:
       'Regular software starts with a tool and makes your problem fit. SOLVEX starts with the problem. Also, this website is public information only — actual operational testing stays on uarefake.space.',
   },
@@ -134,25 +132,14 @@ export const WALKTHROUGH_STOPS: readonly WalkthroughStop[] = [
   },
   {
     sectionId: 'marketplace',
-    title: 'Commercial Marketplace',
-    panelTitle: 'Catalog Preparing',
-    panelDetail: 'No products released yet · Proof before purchase',
-    gesture: 'touchPanel',
+    title: 'Operational Terminal Handoff',
+    panelTitle: 'uarefake.space',
+    panelDetail: 'Business Inquiry · Problem Submission · Guest Portal · Proof Terminal',
+    gesture: 'present',
     spokenText:
-      'The SOLVEX marketplace is intentionally empty right now — no products have been released yet. Verified purpose-built software and services will appear here only after they qualify through testing and commercial approval. PayPal Checkout is prepared for when approved offerings release.',
+      'This public page is the introduction. The operational experience belongs inside uarefake.space, where visitors will find Business Inquiry, Problem Submission, Guest Portal, and the Proof Terminal. These are not separate workflows on this public site. The terminal must be operational before guest testing or live proof workflows can be used.',
     simpleText:
-      'The marketplace has zero products listed right now on purpose. Nothing is sold here until it has been tested, verified, and officially approved for release.',
-  },
-  {
-    sectionId: 'contact',
-    title: 'Public Business Inquiries',
-    panelTitle: 'uarefake.com Inquiries',
-    panelDetail: 'Frontend validation preview · Separate from uarefake.space',
-    gesture: 'welcome',
-    spokenText:
-      'Finally, here is the public business inquiry interface. Right now it runs local input validation while backend delivery integration is pending, so no inquiry is transmitted remotely yet. You can ask me any question at any time by voice or text.',
-    simpleText:
-      'This contact form checks your inputs locally while email delivery is still being connected. Feel free to ask me anything about SOLVEX or jump back to any section.',
+      'This page introduces SOLVEX. The actual business inquiry, problem submission, guest portal, and proof terminal belong inside uarefake.space. I will take you there after the walkthrough.',
   },
 ] as const;
 
@@ -263,28 +250,23 @@ export class LocalSolvexGuideProvider implements HologramIntelligenceProvider {
       return {
         ...base,
         answer:
-          'Daisy Haminja is planned as the future intelligence layer behind this holographic representative, connected through a modular adapter interface. Daisy Haminja is not connected yet — right now I am operating via the local verified SOLVEX guide.',
+          'On this public page, I am operating as a local guide grounded in the published SOLVEX information. The full Daisy cognitive topology, including the integrated Paradox Engine and live terminal context, is not yet connected to this public-page guide. The intended operational experience is inside uarefake.space.',
         simpleAnswer:
-          'Daisy Haminja is not connected yet. The holographic guide has a clean plug-in adapter ready for Daisy later, and works locally in the meantime.',
+          'This public-page guide can explain the published SOLVEX introduction. The full Daisy topology and live operational context still need to be wired into the terminal.',
         suggestedGesture: 'converse',
       };
     }
 
-    // 6. Marketplace / products / PayPal / proof before purchase
-    if (/\b(proof before purchase|marketplace|products?|buy|price|catalog|paypal|cart)\b/i.test(lower)) {
-      const approvedCount = CATALOG_PRODUCTS.filter(
-        (p) => p.approvedForCommercialRelease
-      ).length;
+    // 6. Operational terminal, guest portal, business inquiry, and proof-terminal destination
+    if (/\\b(proof before purchase|marketplace|products?|buy|price|catalog|paypal|cart|business inquiry|inquiries|guest portal|guest access|problem submission|submit a problem|proof terminal|partnership)\\b/i.test(lower)) {
       return {
         ...base,
         answer:
-          `Proof Before Purchase means SOLVEX only releases commercial offerings after structured verification, separate software testing, and formal approval. Currently there are ${approvedCount} products released in the marketplace — the catalog is intentionally empty while offerings prepare to qualify. PayPal Checkout is prepared for future approved releases, and no simulated purchases are permitted.`,
+          'The operational workflows belong inside uarefake.space: Business Inquiry, Problem Submission, Guest Portal, and the Proof Terminal. This .com page is the public introduction, not a place to submit problems or run tests. Guest access and live verification should only be offered once the terminal is operational.',
         simpleAnswer:
-          `Right now there are ${approvedCount} products in the marketplace on purpose. SOLVEX will only list items after they pass verification and testing. PayPal will handle checkout once products are approved.`,
-        navigateToSection: /\b(marketplace|catalog|products?|cart)\b/i.test(lower)
-          ? 'marketplace'
-          : undefined,
-        suggestedGesture: 'touchPanel',
+          'You will use uarefake.space for business inquiries, problem submissions, guest access, and proof-terminal testing. This page is just the introduction.',
+        navigateToSection: 'marketplace',
+        suggestedGesture: 'present',
       };
     }
 
@@ -348,9 +330,9 @@ export class LocalSolvexGuideProvider implements HologramIntelligenceProvider {
       return {
         ...base,
         answer:
-          'uarefake.com is strictly the public business headquarters and commercial marketplace. Operational problem processing, JIT software execution, runtime testing, verification evidence, and authorization remain completely separate inside the protected uarefake.space environment. On this page, the public contact form validates entries locally while delivery integration is pending.',
+          'uarefake.com is the public introduction to SOLVEX. Business inquiries, problem submission, guest access, operational processing, JIT execution, verification evidence, and authorization belong inside the separate uarefake.space terminal. The public page does not submit customer problems or claim live terminal state.',
         simpleAnswer:
-          'uarefake.com is the public site and future store. All protected execution, testing, and approvals happen separately on uarefake.space.',
+          'uarefake.com introduces SOLVEX. The operational workflows are intended for uarefake.space and must not be represented as live until verified.',
         suggestedGesture: 'pointLeft',
       };
     }
@@ -416,8 +398,8 @@ export class LocalSolvexGuideProvider implements HologramIntelligenceProvider {
     // Fallback grounded strictly in current section (never hallucinates)
     return {
       ...base,
-      answer: `I can answer questions grounded in the documented SOLVEX architecture on uarefake.com. Currently you are viewing "${currentStop.title}": ${currentStop.spokenText} You can also ask me about the paradox engine, independent verification, JIT software, proof before purchase, marketplace status, or say "take me to" any section.`,
-      simpleAnswer: `Right now we are on "${currentStop.title}". ${currentStop.simpleText} Ask me about SOLVEX, the paradox engine, JIT software, verification, or the marketplace.`,
+      answer: `I can answer questions grounded in the documented SOLVEX architecture on uarefake.com. Currently you are viewing "${currentStop.title}": ${currentStop.spokenText} You can also ask me about the paradox engine, independent verification, JIT software, proof before purchase, the guest portal, business inquiry, problem submission, proof terminal, or say "take me to" any section.`,
+      simpleAnswer: `Right now we are on "${currentStop.title}". ${currentStop.simpleText} Ask me about SOLVEX, the paradox engine, JIT software, verification, or the terminal entry points.`,
       suggestedGesture: 'converse',
     };
   }
