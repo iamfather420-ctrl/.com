@@ -446,7 +446,7 @@ const ALL_PAGE_TOPICS = buildPageTopics();
 
 /**
  * Matches any spoken question against EVERY section, stage, principle, distinction,
- * specification, capability, banner, contact form, and footer on the SOLVEX page.
+ * specification, capability, banner, terminal handoff, and footer on the SOLVEX page.
  */
 export function matchAnyPageTopic(
   question: string,
