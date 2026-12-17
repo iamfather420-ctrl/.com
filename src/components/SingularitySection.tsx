@@ -205,6 +205,23 @@ export function SingularitySection() {
               DEPENDABLE.
             </p>
 
+            <div className="mt-8 grid gap-3 rounded-lg border border-cyan-400/25 bg-[#0A111E] p-5 sm:grid-cols-[auto_1fr] sm:items-center">
+              <div>
+                <p className="font-mono text-xs font-semibold tracking-[0.16em] text-cyan-300">
+                  STARTER FUNDING TARGET
+                </p>
+                <p className="mt-1 font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">
+                  $100,000,000
+                </p>
+              </div>
+              <p className="text-sm leading-6 text-slate-300">
+                Initial funding target to build, validate, and harden the infrastructure
+                required for a post-agentic, autonomous, recursive, self-healing cognitive
+                intelligence future—while preserving independent verification, explicit
+                authorization, and accountable execution.
+              </p>
+            </div>
+
             <div className="mt-8 grid gap-6 border-t border-white/10 pt-8 sm:grid-cols-12 sm:items-end">
               <div className="space-y-3 text-base leading-7 text-slate-300 sm:col-span-8">
                 <p>
