@@ -1,25 +1,14 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight } from 'lucide-react';
-import { Navbar } from './components/Navbar';
 import { OpticalTunnelBackground } from './components/OpticalTunnelBackground';
 import { InfiniteSpaceVisual } from './components/InfiniteSpaceVisual';
 import { SingularitySection } from './components/SingularitySection';
 import { PhilosophySection } from './components/PhilosophySection';
 import { ArchitectureSection } from './components/ArchitectureSection';
-import { MarketplaceSection } from './components/MarketplaceSection';
-import { ProductDetailModal } from './components/ProductDetailModal';
-import { CartDrawer } from './components/CartDrawer';
-import { ContactSection } from './components/ContactSection';
 import { Footer } from './components/Footer';
 import { LegalDocumentType, LegalModal } from './components/LegalModal';
 import { SolvexHolographicGuide } from './components/SolvexHolographicGuide';
 import type { WalkthroughSectionId } from './hologram/daisyAdapter';
 import { CAPABILITIES } from './data/solvexContent';
-import {
-  CartItem,
-  MarketplaceProduct,
-  isProductPurchasable,
-} from './data/catalog';
 
 const BANNER_URL =
   '/assets/aistudio/b76e5450b10b4a660cc24104cbb2288191e3f567563ad3f15d9edc53a1f29d7a_6be7a444.png';
@@ -32,16 +21,12 @@ const SECTION_IDS = [
   'technology',
   'capabilities',
   'marketplace',
-  'contact',
 ] as const;
 
 export default function App() {
   const [activeSection, setActiveSection] = useState<string>('home');
-  const [cartItems, setCartItems] = useState<CartItem[]>([]);
-  const [isCartOpen, setIsCartOpen] = useState(false);
-  const [selectedProduct, setSelectedProduct] =
-    useState<MarketplaceProduct | null>(null);
   const [legalDoc, setLegalDoc] = useState<LegalDocumentType>(null);
+  const [isPortalTransitioning, setIsPortalTransitioning] = useState(false);
 
   useEffect(() => {
     const observers: IntersectionObserver[] = [];
@@ -70,45 +55,13 @@ export default function App() {
     };
   }, []);
 
-  const handleAddToCart = (product: MarketplaceProduct) => {
-    if (!isProductPurchasable(product)) return;
-
-    setCartItems((prev) => {
-      const existing = prev.find((item) => item.product.id === product.id);
-      if (existing) {
-        return prev.map((item) =>
-          item.product.id === product.id
-            ? { ...item, quantity: Math.min(99, item.quantity + 1) }
-            : item
-        );
-      }
-      return [...prev, { product, quantity: 1 }];
-    });
-    setIsCartOpen(true);
-  };
-
-  const handleUpdateQuantity = (productId: string, nextQuantity: number) => {
-    if (nextQuantity <= 0) {
-      setCartItems((prev) => prev.filter((item) => item.product.id !== productId));
-      return;
-    }
-    const clamped = Math.min(99, Math.floor(nextQuantity));
-    setCartItems((prev) =>
-      prev.map((item) =>
-        item.product.id === productId ? { ...item, quantity: clamped } : item
-      )
-    );
-  };
-
-  const handleRemoveItem = (productId: string) => {
-    setCartItems((prev) => prev.filter((item) => item.product.id !== productId));
-  };
-
-  const handleClearCart = () => {
-    setCartItems([]);
-  };
-
-  const totalCartCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
+  useEffect(() => {
+    if (!isPortalTransitioning) return;
+    const redirectTimer = window.setTimeout(() => {
+      window.location.assign('https://uarefake.space/');
+    }, 2800);
+    return () => window.clearTimeout(redirectTimer);
+  }, [isPortalTransitioning]);
 
   return (
     <div className="relative isolate min-h-screen bg-transparent text-[#F1F5F9]">
@@ -121,8 +74,6 @@ export default function App() {
       >
         Skip to main content
       </a>
-
-      <Navbar activeSection={activeSection} />
 
       <main id="main-content" className="relative z-10">
         {/* HERO SECTION */}
@@ -159,40 +110,7 @@ export default function App() {
                   solution it demands, and the purpose-built software that can follow.
                 </p>
 
-                <div className="mt-9 flex flex-wrap items-center gap-3.5">
-                  <a
-                    href="https://uarefake.space/guest-preview?source=uarefake.com&entry=problem"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-blue-600 px-6 py-3 text-sm font-semibold text-white whitespace-nowrap shrink-0 transition-colors duration-150 hover:bg-blue-500"
-                  >
-                    <span>Enter a Problem</span>
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </a>
 
-                  <a
-                    href="https://uarefake.space/guest-preview?source=uarefake.com&entry=guest"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-cyan-400/45 bg-cyan-950/45 px-5 py-3 text-sm font-semibold text-cyan-100 whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-cyan-300 hover:bg-cyan-900/55"
-                  >
-                    Enter as Guest
-                  </a>
-
-                  <a
-                    href="#marketplace"
-                    className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-white/20 bg-[#0A0E16]/85 px-5 py-3 text-sm font-semibold text-white whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-cyan-400/50 hover:bg-[#0F1521]"
-                  >
-                    Explore the Marketplace
-                  </a>
-
-                  <a
-                    href="#technology"
-                    className="inline-flex min-h-[44px] items-center justify-center px-3 py-3 text-sm font-medium text-cyan-300 whitespace-nowrap shrink-0 transition-colors duration-150 hover:text-cyan-200"
-                  >
-                    Explore the Architecture
-                  </a>
-                </div>
               </div>
 
               {/* Hero Right: Dimensional Orbital Geometric Visual */}
@@ -383,36 +301,70 @@ export default function App() {
           </div>
         </section>
 
-        {/* SOLVEX COMMERCIAL MARKETPLACE */}
-        <MarketplaceSection
-          cartCount={totalCartCount}
-          onOpenCart={() => setIsCartOpen(true)}
-          onSelectProduct={(product) => setSelectedProduct(product)}
-          onAddToCart={handleAddToCart}
-        />
+        {/* OPERATIONAL TERMINAL DESTINATION — all actions live on .space */}
+        <section
+          id="marketplace"
+          aria-labelledby="terminal-destination-heading"
+          className="relative border-t border-white/10 bg-[#06080C]/45 py-24 sm:py-28"
+        >
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div
+              data-daisy-target="marketplace-catalog"
+              className="rounded-xl border border-cyan-500/30 bg-[#06090F]/88 p-7 shadow-[0_0_60px_rgba(6,182,212,0.08)] backdrop-blur-md sm:p-10"
+            >
+              <p className="font-mono text-xs font-semibold tracking-[0.2em] text-cyan-400">
+                THE SOLVEX OPERATIONAL ENVIRONMENT
+              </p>
+              <h2
+                id="terminal-destination-heading"
+                className="mt-4 max-w-3xl text-3xl font-semibold tracking-tight text-white sm:text-4xl"
+              >
+                The introduction ends here. The real work happens inside the terminal.
+              </h2>
+              <p className="mt-5 max-w-3xl text-base leading-7 text-slate-300">
+                uarefake.com introduces SOLVEX. The operational experience lives at
+                uarefake.space, where visitors can make business inquiries, submit
+                problems, enter the guest portal, and inspect actual processing,
+                verification, and evidence.
+              </p>
+              <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {[
+                  {
+                    title: 'Business Inquiry',
+                    description: 'Reach the SOLVEX team about business needs and partnerships.',
+                  },
+                  {
+                    title: 'Problem Submission',
+                    description: 'Bring a real operational problem for processing and solution development.',
+                  },
+                  {
+                    title: 'Guest Portal',
+                    description: 'Explore the experience without creating a customer account.',
+                  },
+                  {
+                    title: 'Proof Terminal',
+                    description: 'Inspect execution, verification results, evidence, and release status.',
+                  },
+                ].map((item) => (
+                  <article
+                    key={item.title}
+                    className="rounded-lg border border-white/10 bg-[#0A101A]/85 p-5"
+                  >
+                    <h3 className="text-base font-semibold text-white">{item.title}</h3>
+                    <p className="mt-2 text-sm leading-6 text-slate-300">{item.description}</p>
+                  </article>
+                ))}
+              </div>
+              <p className="mt-8 font-mono text-xs tracking-[0.16em] text-cyan-300">
+                DAISY WILL TAKE YOU INSIDE.
+              </p>
+            </div>
+          </div>
+        </section>
 
-        {/* PUBLIC BUSINESS CONTACT FORM */}
-        <ContactSection />
       </main>
 
       <Footer onOpenLegal={(docType) => setLegalDoc(docType)} />
-
-      {/* Reusable Product Detail Modal */}
-      <ProductDetailModal
-        product={selectedProduct}
-        onClose={() => setSelectedProduct(null)}
-        onAddToCart={handleAddToCart}
-      />
-
-      {/* Marketplace Shopping Cart Drawer */}
-      <CartDrawer
-        isOpen={isCartOpen}
-        items={cartItems}
-        onClose={() => setIsCartOpen(false)}
-        onUpdateQuantity={handleUpdateQuantity}
-        onRemoveItem={handleRemoveItem}
-        onClearCart={handleClearCart}
-      />
 
       {/* Privacy Policy & Terms of Service Modal */}
       <LegalModal
@@ -420,13 +372,25 @@ export default function App() {
         onClose={() => setLegalDoc(null)}
       />
 
-      {/* Interactive 3D Holographic Business Representative & Walkthrough */}
-      <SolvexHolographicGuide
-        activeSection={activeSection as WalkthroughSectionId}
-        onOpenCart={() => setIsCartOpen(true)}
-        onCloseCart={() => setIsCartOpen(false)}
-        onOpenLegal={(docType) => setLegalDoc(docType)}
-      />
+      {/* Daisy completes the public introduction, enters the portal, then hands off to .space. */}
+      <div className={isPortalTransitioning ? 'daisy-portal-exit' : undefined}>
+        <SolvexHolographicGuide
+          activeSection={activeSection as WalkthroughSectionId}
+          onOpenLegal={(docType) => setLegalDoc(docType)}
+          onWalkthroughComplete={() => setIsPortalTransitioning(true)}
+        />
+      </div>
+
+      {isPortalTransitioning && (
+        <div className="portal-transition" role="status" aria-live="polite">
+          <div className="portal-transition__aperture" aria-hidden="true">
+            <div className="portal-transition__core" />
+          </div>
+          <p className="portal-transition__label">
+            ENTERING THE SOLVEX OPERATIONAL TERMINAL
+          </p>
+        </div>
+      )}
     </div>
   );
 }
