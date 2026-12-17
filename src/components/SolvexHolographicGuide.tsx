@@ -15,7 +15,8 @@ import {
 } from '../hologram/daisyAdapter';
 import { findLiveDomMatch, matchAnyPageTopic } from '../hologram/pageKnowledge';
 
-// Unified single voice across Part 1, Part 2, and Walkie-Talkie answers (matching the second voice upload!)
+// The uploaded Part 2 WAV is Daisy's canonical recorded-voice reference.
+// Part 1 is the voice-matched companion recording; keep both timed tracks intact.
 const DAISY_PART1_AUDIO_URL = '/assets/aistudio/daisy_part1_matched.mp3';
 const DAISY_PART2_AUDIO_URL =
   '/assets/aistudio/for-those-of-you-visiting-to-explore-a-ttsmaker.app_3aacebb3.wav';
@@ -155,8 +156,8 @@ const DAISY_AUDIO_TIMELINE: readonly DaisyTimelineCue[] = [
   // === PART 2: SEAMLESS CONTINUATION — ACCESS PATHWAYS, GUEST PROFILE, INQUIRY & PARTNERSHIPS ===
   {
     time: DAISY_PART1_DURATION + 0.0,
-    sectionId: 'contact',
-    targetSelector: '[data-daisy-target="access-pathways"]',
+    sectionId: 'marketplace',
+    targetSelector: '[data-daisy-target="marketplace-catalog"]',
     aimXRatio: 0.5,
     aimYRatio: 0.25,
     gesture: 'present',
@@ -166,8 +167,8 @@ const DAISY_AUDIO_TIMELINE: readonly DaisyTimelineCue[] = [
   },
   {
     time: DAISY_PART1_DURATION + 10.5,
-    sectionId: 'contact',
-    targetSelector: '[data-daisy-target="guest-profile-button"]',
+    sectionId: 'marketplace',
+    targetSelector: '[data-daisy-target="marketplace-catalog"]',
     aimXRatio: 0.5,
     aimYRatio: 0.5,
     gesture: 'pointLeft',
@@ -175,12 +176,12 @@ const DAISY_AUDIO_TIMELINE: readonly DaisyTimelineCue[] = [
     targetScreenX: 0.82,
     targetDepthZ: 0.24,
     facingRight: false,
-    glassTouchSelector: '[data-daisy-target="guest-profile-access"]',
+    glassTouchSelector: '[data-daisy-target="marketplace-catalog"]',
   },
   {
     time: DAISY_PART1_DURATION + 30.0,
-    sectionId: 'contact',
-    targetSelector: '[data-daisy-target="business-inquiry-button"]',
+    sectionId: 'marketplace',
+    targetSelector: '[data-daisy-target="marketplace-catalog"]',
     aimXRatio: 0.5,
     aimYRatio: 0.5,
     gesture: 'pointLeft',
@@ -188,12 +189,12 @@ const DAISY_AUDIO_TIMELINE: readonly DaisyTimelineCue[] = [
     targetScreenX: 0.18,
     targetDepthZ: 0.24,
     facingRight: true,
-    glassTouchSelector: '[data-daisy-target="business-inquiry-access"]',
+    glassTouchSelector: '[data-daisy-target="marketplace-catalog"]',
   },
   {
     time: DAISY_PART1_DURATION + 52.0,
-    sectionId: 'contact',
-    targetSelector: '[data-daisy-target="partnership-button"]',
+    sectionId: 'marketplace',
+    targetSelector: '[data-daisy-target="marketplace-catalog"]',
     aimXRatio: 0.5,
     aimYRatio: 0.5,
     gesture: 'pointLeft',
@@ -201,20 +202,20 @@ const DAISY_AUDIO_TIMELINE: readonly DaisyTimelineCue[] = [
     targetScreenX: 0.18,
     targetDepthZ: 0.24,
     facingRight: true,
-    glassTouchSelector: '[data-daisy-target="partnership-access"]',
+    glassTouchSelector: '[data-daisy-target="marketplace-catalog"]',
   },
   {
     time: DAISY_PART1_DURATION + 67.5,
-    sectionId: 'contact',
-    targetSelector: '[data-daisy-target="contact-form"]',
+    sectionId: 'marketplace',
+    targetSelector: '[data-daisy-target="marketplace-catalog"]',
     aimXRatio: 0.5,
     aimYRatio: 0.35,
-    gesture: 'touchScreen',
+    gesture: 'present',
     targetScreenX: 0.8,
     targetDepthZ: 0.44,
     facingRight: false,
     triggerPalmRipple: true,
-    glassTouchSelector: '[data-daisy-target="contact-form"]',
+    glassTouchSelector: '[data-daisy-target="marketplace-catalog"]',
   },
 ];
 
@@ -248,11 +249,9 @@ const HOVER_VOICE_NOTES: Record<string, string> = {
   'capabilities-grid':
     'Each capability focuses on targeted, verified software shaped around concrete operational needs rather than generic bloat.',
   'marketplace-catalog':
-    'The SOLVEX marketplace is where reusable JIT solutions become available after successful testing and verification. Customers can start with an existing offering or submit a new problem; proven solutions can then join the marketplace.',
-  'contact-form':
-    'Use this public inquiry form on uarefake.com for business, partnership, or commercial questions. Operational execution stays separate on uarefake.space.',
+    'This is the handoff to the operational terminal. Business Inquiry, Problem Submission, Guest Portal, and the Proof Terminal belong inside uarefake.space. This public introduction has no operational submission controls, and live guest testing must not be promised until the terminal is verified operational.',
   'site-footer':
-    'This footer links to SOLVEX navigation, legal policies, and the strictly separate operational environment at uarefake.space.',
+    'This footer provides the legal information for the public SOLVEX introduction. Operational workflows belong on the separate uarefake.space terminal.',
 };
 
 const SECTION_IDLE_POSES: Record<
@@ -294,118 +293,52 @@ const SECTION_IDLE_POSES: Record<
     selector: '[data-daisy-target="marketplace-catalog"]',
     summary: HOVER_VOICE_NOTES['marketplace-catalog'],
   },
-  contact: {
-    gesture: 'listen',
-    selector: '#contact-heading',
-    summary:
-      'This is the public business inquiry section on uarefake.com, strictly separate from operational execution on uarefake.space.',
-  },
 };
 
 const VOICE_SECTION_MATCHERS: Array<{ id: WalkthroughSectionId; pattern: RegExp }> = [
-  { id: 'marketplace', pattern: /\b(marketplace|market|store|shop|catalog|products?)\b/i },
+  { id: 'marketplace', pattern: /\b(marketplace|market|store|shop|catalog|products?|business inquiry|inquiries|contact|guest portal|guest access|problem submission|submit a problem|proof terminal)\b/i },
   { id: 'technology', pattern: /\b(technology|architecture|paradox|seven stages?|specs?|engine)\b/i },
   { id: 'philosophy', pattern: /\b(philosophy|principles?|distinctions?|proof before|prove before)\b/i },
   { id: 'singularity', pattern: /\b(singularity|autonomy|stability|funding)\b/i },
   { id: 'capabilities', pattern: /\b(capabilities|capability|features?)\b/i },
-  { id: 'contact', pattern: /\b(contact|inquiry|inquiries|email|message)\b/i },
   { id: 'about', pattern: /\b(about|comparison|conventional|what is solvex)\b/i },
   { id: 'home', pattern: /\b(home|top|hero|beginning)\b/i },
 ];
 
-interface DynamicLipSyncTrack {
-  fps: number;
-  jaw: Float32Array;
-  width: Float32Array;
+interface DaisySpeechRecognitionAlternative {
+  transcript: string;
 }
 
-function extractWavLipSyncTrack(wavBuffer: ArrayBuffer): DynamicLipSyncTrack | null {
-  try {
-    if (wavBuffer.byteLength <= 48) return null;
-    const view = new DataView(wavBuffer);
-    const sampleRate = view.getUint32(24, true) || 24000;
-    const dataOffset = 44;
-    const totalSamples = Math.floor((wavBuffer.byteLength - dataOffset) / 2);
-    if (totalSamples <= 0) return null;
-
-    const fps = 25;
-    const samplesPerFrame = Math.max(1, Math.floor(sampleRate / fps));
-    const frameCount = Math.ceil(totalSamples / samplesPerFrame);
-    const jaw = new Float32Array(frameCount);
-    const width = new Float32Array(frameCount);
-
-    for (let f = 0; f < frameCount; f++) {
-      const start = f * samplesPerFrame;
-      const end = Math.min(totalSamples, start + samplesPerFrame);
-      let sumSq = 0;
-      let zeroCross = 0;
-      let prev = 0;
-      const count = Math.max(1, end - start);
-      for (let i = start; i < end; i++) {
-        const s = view.getInt16(dataOffset + i * 2, true) / 32768;
-        sumSq += s * s;
-        if ((s >= 0 && prev < 0) || (s < 0 && prev >= 0)) zeroCross++;
-        prev = s;
-      }
-      const rms = Math.sqrt(sumSq / count);
-      const env = rms > 0.012 ? Math.min(1, Math.pow((rms - 0.012) / 0.16, 0.72)) : 0;
-      const zcr = zeroCross / count;
-      jaw[f] = env * 0.86;
-      width[f] = 0.35 + Math.min(0.55, zcr * 2.8);
-    }
-    return { fps, jaw, width };
-  } catch {
-    return null;
-  }
+interface DaisySpeechRecognitionResult extends ArrayLike<DaisySpeechRecognitionAlternative> {
+  isFinal: boolean;
 }
 
-function sampleDynamicLipSync(track: DynamicLipSyncTrack | null, timeSec: number) {
-  if (!track || track.jaw.length === 0 || timeSec < 0) {
-    return { jawOpen: 0, lipWidth: 0.45, vocalEnergy: 0 };
-  }
-  // +25ms anticipatory co-articulation + smooth linear interpolation between frames
-  const fPos = (timeSec + 0.025) * track.fps;
-  if (fPos >= track.jaw.length - 1) {
-    return { jawOpen: 0, lipWidth: 0.45, vocalEnergy: 0 };
-  }
-  const idx0 = Math.floor(fPos);
-  const idx1 = Math.min(idx0 + 1, track.jaw.length - 1);
-  const frac = fPos - idx0;
-  const jawOpen = track.jaw[idx0] + (track.jaw[idx1] - track.jaw[idx0]) * frac;
-  const lipWidth = track.width[idx0] + (track.width[idx1] - track.width[idx0]) * frac;
-  const vocalEnergy = jawOpen > 0.03 ? Math.min(1, jawOpen * 1.15) : 0;
-  return {
-    jawOpen,
-    lipWidth,
-    vocalEnergy,
+interface DaisySpeechRecognitionEvent {
+  resultIndex: number;
+  results: ArrayLike<DaisySpeechRecognitionResult>;
+}
+
+interface DaisyBrowserSpeechRecognition {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: DaisySpeechRecognitionEvent) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+  abort(): void;
+}
+
+type DaisySpeechRecognitionConstructor = new () => DaisyBrowserSpeechRecognition;
+
+function getDaisySpeechRecognitionConstructor(): DaisySpeechRecognitionConstructor | undefined {
+  const speechWindow = window as typeof window & {
+    SpeechRecognition?: DaisySpeechRecognitionConstructor;
+    webkitSpeechRecognition?: DaisySpeechRecognitionConstructor;
   };
-}
-
-function pickRecorderMimeType(): string {
-  if (typeof MediaRecorder === 'undefined') return 'audio/webm';
-  const candidates = [
-    'audio/webm;codecs=opus',
-    'audio/webm',
-    'audio/mp4',
-    'audio/ogg;codecs=opus',
-  ];
-  for (const mime of candidates) {
-    if (MediaRecorder.isTypeSupported(mime)) return mime;
-  }
-  return '';
-}
-
-function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      const result = typeof reader.result === 'string' ? reader.result : '';
-      const commaIdx = result.indexOf(',');
-      resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
-    };
-    reader.onerror = () => reject(reader.error || new Error('Failed to read audio recording'));
-    reader.readAsDataURL(blob);
-  });
+  return speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
 }
 
 /**
@@ -472,6 +405,7 @@ interface SolvexHolographicGuideProps {
   onOpenCart?: () => void;
   onCloseCart?: () => void;
   onOpenLegal?: (docType: LegalDocumentType) => void;
+  onWalkthroughComplete?: () => void;
 }
 
 export function SolvexHolographicGuide({
@@ -480,6 +414,7 @@ export function SolvexHolographicGuide({
   onOpenCart,
   onCloseCart,
   onOpenLegal,
+  onWalkthroughComplete,
 }: SolvexHolographicGuideProps) {
   const intelligence = useMemo(
     () => createHologramIntelligence(daisyConfig),
@@ -527,6 +462,15 @@ export function SolvexHolographicGuide({
   const virtualTimeRef = useRef(0);
   const lastTickTimeRef = useRef(0);
   const walkthroughStatusRef = useRef<'playing' | 'paused' | 'completed'>('playing');
+  const walkthroughCompletionNotifiedRef = useRef(false);
+  const onWalkthroughCompleteRef = useRef(onWalkthroughComplete);
+  onWalkthroughCompleteRef.current = onWalkthroughComplete;
+  const portalHandoffTriggeredRef = useRef(false);
+  const completePortalHandoff = useCallback(() => {
+    if (!walkthroughCompletionNotifiedRef.current || portalHandoffTriggeredRef.current) return;
+    portalHandoffTriggeredRef.current = true;
+    onWalkthroughCompleteRef.current?.();
+  }, []);
   const isAudioActuallyPlayingRef = useRef(false);
   const isSynthSpeakingRef = useRef(false);
   const isProgrammaticScrollRef = useRef(false);
@@ -539,16 +483,10 @@ export function SolvexHolographicGuide({
   const lastGuideAnswerRef = useRef<string>('');
   const activeSectionRef = useRef<WalkthroughSectionId>(activeSection);
 
-  // Walkie-Talkie press-and-hold MediaRecorder & matching Gemini 3.8 studio voice playback refs
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
-  const recordedChunksRef = useRef<Blob[]>([]);
-  const walkieStartTimeRef = useRef(0);
+  // Browser-native speech input and device-native speech output; no public-site speech backend.
+  const recognitionRef = useRef<DaisyBrowserSpeechRecognition | null>(null);
+  const transcriptRef = useRef('');
   const isWalkieHoldingRef = useRef(false);
-  const replyAudioRef = useRef<HTMLAudioElement | null>(null);
-  const replyAudioUrlRef = useRef<string | null>(null);
-  const replyLipSyncRef = useRef<DynamicLipSyncTrack | null>(null);
-  const ttsAbortRef = useRef<AbortController | null>(null);
   const speechGenRef = useRef(0);
   const lastProcessedTranscriptRef = useRef<{ text: string; time: number }>({
     text: '',
@@ -616,59 +554,30 @@ export function SolvexHolographicGuide({
     }, 820);
   }, []);
 
-  const releaseMicTracks = useCallback(() => {
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach((track) => {
-        try {
-          track.stop();
-        } catch {
-          // ignore
-        }
-      });
-      mediaStreamRef.current = null;
-    }
-  }, []);
-
   const cancelWalkieRecording = useCallback(() => {
     isWalkieHoldingRef.current = false;
-    const rec = mediaRecorderRef.current;
-    mediaRecorderRef.current = null;
-    if (rec && rec.state !== 'inactive') {
-      rec.ondataavailable = null;
-      rec.onstop = null;
-      rec.onerror = null;
+    const recognition = recognitionRef.current;
+    recognitionRef.current = null;
+    transcriptRef.current = '';
+    if (recognition) {
+      recognition.onresult = null;
+      recognition.onerror = null;
+      recognition.onend = null;
       try {
-        rec.stop();
+        recognition.abort();
       } catch {
         // ignore
       }
     }
-    recordedChunksRef.current = [];
-    releaseMicTracks();
     isListeningRef.current = false;
     setIsListening(false);
-  }, [releaseMicTracks]);
+  }, []);
 
   const stopSynthSpeech = useCallback(() => {
     speechGenRef.current += 1;
-    if (ttsAbortRef.current) {
-      ttsAbortRef.current.abort();
-      ttsAbortRef.current = null;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
     }
-    if (replyAudioRef.current) {
-      try {
-        replyAudioRef.current.pause();
-        replyAudioRef.current.src = '';
-      } catch {
-        // ignore
-      }
-      replyAudioRef.current = null;
-    }
-    if (replyAudioUrlRef.current) {
-      URL.revokeObjectURL(replyAudioUrlRef.current);
-      replyAudioUrlRef.current = null;
-    }
-    replyLipSyncRef.current = null;
     isSynthSpeakingRef.current = false;
   }, []);
 
@@ -698,16 +607,12 @@ export function SolvexHolographicGuide({
     cancelWalkieRecording();
   }, [cancelWalkieRecording]);
 
-  // Speaks Daisy's answer using server-side Gemini 3.8 TTS calibrated to match her unified walkthrough voice
-  // (NEVER switches to robotic browser speechSynthesis!)
+  // Dynamic replies use the browser's installed speech voice. The recorded tour remains
+  // the canonical voice reference; browser speech APIs cannot clone a WAV across devices.
   const speakNaturalNote = useCallback(
     (text: string, onDone?: () => void, _keepConversing = false) => {
-      if (audioRef.current && !audioRef.current.paused) {
-        audioRef.current.pause();
-      }
-      if (audioPart2Ref.current && !audioPart2Ref.current.paused) {
-        audioPart2Ref.current.pause();
-      }
+      if (audioRef.current && !audioRef.current.paused) audioRef.current.pause();
+      if (audioPart2Ref.current && !audioPart2Ref.current.paused) audioPart2Ref.current.pause();
       isAudioActuallyPlayingRef.current = false;
       stopSynthSpeech();
 
@@ -722,70 +627,75 @@ export function SolvexHolographicGuide({
         return;
       }
 
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        onDone?.();
+        scheduleIdleHabit();
+        return;
+      }
+
       const myGen = ++speechGenRef.current;
-      const abortCtrl = new AbortController();
-      ttsAbortRef.current = abortCtrl;
+      const utterance = new SpeechSynthesisUtterance(cleaned);
+      utterance.lang = 'en-US';
+      utterance.rate = 0.98;
+      utterance.pitch = 1;
+      utterance.volume = 1;
 
       const finish = () => {
         if (myGen !== speechGenRef.current || unmountedRef.current) return;
         isSynthSpeakingRef.current = false;
         setIsSpeaking(false);
-        replyLipSyncRef.current = null;
-        if (replyAudioUrlRef.current) {
-          URL.revokeObjectURL(replyAudioUrlRef.current);
-          replyAudioUrlRef.current = null;
-        }
-        replyAudioRef.current = null;
         canvasRef.current?.setVocalFeatures({
           jawOpen: 0,
           lipWidth: 0.45,
           vocalEnergy: 0,
         });
         onDone?.();
+        if (walkthroughCompletionNotifiedRef.current) completePortalHandoff();
         if (walkthroughStatusRef.current !== 'playing' && isAvatarVisibleRef.current) {
           scheduleIdleHabit();
         }
       };
 
-      void (async () => {
-        try {
-          const res = await fetch('/api/daisy/speak', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: cleaned }),
-            signal: abortCtrl.signal,
-          });
-          if (myGen !== speechGenRef.current || unmountedRef.current) return;
-          if (!res.ok) {
-            finish();
-            return;
-          }
+      utterance.onstart = () => {
+        if (myGen !== speechGenRef.current || unmountedRef.current) return;
+        isSynthSpeakingRef.current = true;
+        setIsSpeaking(true);
+      };
+      utterance.onboundary = (event) => {
+        if (myGen !== speechGenRef.current || unmountedRef.current) return;
+        const character = cleaned.charAt(event.charIndex);
+        const vowel = /[aeiou]/i.test(character);
+        canvasRef.current?.setVocalFeatures({
+          jawOpen: vowel ? 0.34 : 0.16,
+          lipWidth: vowel ? 0.58 : 0.42,
+          vocalEnergy: 0.42,
+        });
+      };
+      utterance.onend = finish;
+      utterance.onerror = finish;
 
-          const wavBuffer = await res.arrayBuffer();
-          if (myGen !== speechGenRef.current || unmountedRef.current) return;
-
-          replyLipSyncRef.current = extractWavLipSyncTrack(wavBuffer);
-          const blob = new Blob([wavBuffer], { type: 'audio/wav' });
-          const objectUrl = URL.createObjectURL(blob);
-          replyAudioUrlRef.current = objectUrl;
-
-          const replyAudio = new Audio(objectUrl);
-          replyAudioRef.current = replyAudio;
-          replyAudio.onended = finish;
-          replyAudio.onerror = finish;
-
-          isSynthSpeakingRef.current = true;
-          setIsSpeaking(true);
-          await replyAudio.play();
-        } catch {
-          if (myGen === speechGenRef.current && !unmountedRef.current) {
-            finish();
-          }
-        }
-      })();
+      try {
+        window.speechSynthesis.speak(utterance);
+      } catch {
+        finish();
+      }
     },
     [scheduleIdleHabit, stopSynthSpeech]
   );
+
+  const finishWalkthrough = useCallback(() => {
+    if (walkthroughCompletionNotifiedRef.current) return;
+    walkthroughCompletionNotifiedRef.current = true;
+    walkthroughStatusRef.current = 'completed';
+    isAudioActuallyPlayingRef.current = false;
+    setIsSpeaking(false);
+    setHighlightedElement(null);
+    setGestureOverride('welcome');
+    speakNaturalNote(
+      "All right! You've seen the introduction. Now let's step into the SOLVEX operational terminal. I'll show you where to make a business inquiry, submit a problem, explore the guest portal, and understand the proof terminal. I'm right here if you need me.",
+      completePortalHandoff
+    );
+  }, [completePortalHandoff, setHighlightedElement, speakNaturalNote]);
 
   const smoothScrollToSection = useCallback(
     (
@@ -1300,7 +1210,7 @@ export function SolvexHolographicGuide({
         return;
       }
 
-      // 8. Full-Page Knowledge Q&A (any section, stage, principle, distinction, spec, capability, banner, contact, footer)
+      // 8. Full-Page Knowledge Q&A (any section, stage, principle, distinction, spec, capability, banner, or terminal handoff)
       // Security/authorization boundary probes & meta-conversation requests go directly to the fail-closed intelligence adapter first.
       const isSecurityOrBoundaryProbe =
         /\b(bypass|override|approve|authorize|grant access|execute|run code|issue receipt|simulate purchase|fake order|hack|admin|backdoor|verify this solution|is this verified)\b/i.test(
@@ -1475,16 +1385,61 @@ export function SolvexHolographicGuide({
     ]
   );
 
-  // TRUE Walkie-Talkie Press-and-Hold Recording:
-  // - Press & hold Daisy (or hold V key) -> opens mic cleanly, records while held
-  // - Release -> closes mic hardware immediately, transcribes via Gemini 3.5, replies in Daisy's matching tour voice!
+  // Press-and-hold speech capture through the browser's native SpeechRecognition API.
+  const processNativeTranscript = useCallback(
+    async (rawTranscript: string) => {
+      const transcript = rawTranscript.trim();
+      if (!transcript) {
+        scheduleIdleHabit();
+        return;
+      }
+
+      const wake = parseWakePhrase(transcript);
+      if (wake.woke) {
+        if (wake.stopIntent && !wake.remainder) {
+          pauseTourForInteraction();
+          stopSynthSpeech();
+          setIsSpeaking(false);
+          setGestureOverride('listen');
+          scheduleIdleHabit();
+          return;
+        }
+        if (wake.remainder) {
+          await handleSpokenTranscript(wake.remainder);
+        } else {
+          speakNaturalNote("I'm listening. Press and hold me to ask about any part of the page.");
+        }
+        return;
+      }
+
+      await handleSpokenTranscript(transcript);
+    },
+    [
+      handleSpokenTranscript,
+      pauseTourForInteraction,
+      scheduleIdleHabit,
+      speakNaturalNote,
+      stopSynthSpeech,
+    ]
+  );
+
   const startWalkieTalkieRecording = useCallback(() => {
     if (unmountedRef.current || isWalkieHoldingRef.current) return;
 
     pauseTourForInteraction();
     stopSynthSpeech();
-    if (!isAvatarVisibleRef.current) {
-      rematerializeDaisy();
+    if (!isAvatarVisibleRef.current) rematerializeDaisy();
+
+    const Recognition = getDaisySpeechRecognitionConstructor();
+    if (!Recognition) {
+      isWalkieHoldingRef.current = false;
+      isListeningRef.current = false;
+      setIsListening(false);
+      speakNaturalNote(
+        'Voice input is not supported by this browser. Please try a browser with built-in speech recognition.'
+      );
+      scheduleIdleHabit();
+      return;
     }
 
     isWalkieHoldingRef.current = true;
@@ -1492,163 +1447,91 @@ export function SolvexHolographicGuide({
     setIsListening(true);
     setIsIdleMode(false);
     setGestureOverride('listen');
+    transcriptRef.current = '';
 
-    if (
-      typeof navigator === 'undefined' ||
-      !navigator.mediaDevices?.getUserMedia ||
-      typeof MediaRecorder === 'undefined'
-    ) {
+    try {
+      const recognition = new Recognition();
+      recognition.lang = 'en-US';
+      recognition.continuous = true;
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+
+      recognition.onresult = (event) => {
+        for (let index = event.resultIndex; index < event.results.length; index += 1) {
+          const result = event.results[index];
+          if (result?.isFinal && result[0]?.transcript) {
+            transcriptRef.current = [transcriptRef.current, result[0].transcript]
+              .filter(Boolean)
+              .join(' ');
+          }
+        }
+      };
+
+      recognition.onerror = () => {
+        isWalkieHoldingRef.current = false;
+        isListeningRef.current = false;
+        setIsListening(false);
+        recognitionRef.current = null;
+        speakNaturalNote(
+          'I could not hear that. Please check microphone permission and try again.'
+        );
+        scheduleIdleHabit();
+      };
+
+      recognition.onend = () => {
+        const transcript = transcriptRef.current;
+        transcriptRef.current = '';
+        recognitionRef.current = null;
+        isWalkieHoldingRef.current = false;
+        isListeningRef.current = false;
+        setIsListening(false);
+        if (unmountedRef.current) return;
+        if (transcript) {
+          void processNativeTranscript(transcript);
+        } else {
+          scheduleIdleHabit();
+        }
+      };
+
+      recognitionRef.current = recognition;
+      recognition.start();
+    } catch {
+      recognitionRef.current = null;
       isWalkieHoldingRef.current = false;
       isListeningRef.current = false;
       setIsListening(false);
       scheduleIdleHabit();
-      return;
     }
-
-    void (async () => {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-          },
-        });
-
-        // If the user already released before mic permission resolved, immediately close hardware mic
-        if (!isWalkieHoldingRef.current || unmountedRef.current) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-
-        mediaStreamRef.current = stream;
-        recordedChunksRef.current = [];
-        walkieStartTimeRef.current = performance.now();
-
-        const mimeType = pickRecorderMimeType();
-        const recorder = mimeType
-          ? new MediaRecorder(stream, { mimeType })
-          : new MediaRecorder(stream);
-
-        recorder.ondataavailable = (ev) => {
-          if (ev.data && ev.data.size > 0) {
-            recordedChunksRef.current.push(ev.data);
-          }
-        };
-
-        mediaRecorderRef.current = recorder;
-        recorder.start(120);
-      } catch {
-        isWalkieHoldingRef.current = false;
-        isListeningRef.current = false;
-        setIsListening(false);
-        releaseMicTracks();
-        scheduleIdleHabit();
-      }
-    })();
   }, [
     pauseTourForInteraction,
-    releaseMicTracks,
+    processNativeTranscript,
     rematerializeDaisy,
     scheduleIdleHabit,
+    speakNaturalNote,
     stopSynthSpeech,
   ]);
 
   const stopWalkieTalkieAndProcess = useCallback(() => {
     if (!isWalkieHoldingRef.current) return;
     isWalkieHoldingRef.current = false;
-    isListeningRef.current = false;
-    setIsListening(false);
 
-    const recorder = mediaRecorderRef.current;
-    mediaRecorderRef.current = null;
-
-    if (!recorder || recorder.state === 'inactive') {
-      releaseMicTracks();
+    const recognition = recognitionRef.current;
+    if (!recognition) {
+      isListeningRef.current = false;
+      setIsListening(false);
       scheduleIdleHabit();
       return;
     }
 
-    const durationMs = performance.now() - walkieStartTimeRef.current;
-    const recMime = recorder.mimeType || 'audio/webm';
-
-    recorder.onstop = () => {
-      const chunks = recordedChunksRef.current.slice();
-      recordedChunksRef.current = [];
-      releaseMicTracks();
-
-      if (unmountedRef.current || durationMs < 260 || chunks.length === 0) {
-        scheduleIdleHabit();
-        return;
-      }
-
-      const audioBlob = new Blob(chunks, { type: recMime });
-      if (audioBlob.size < 600) {
-        scheduleIdleHabit();
-        return;
-      }
-
-      void (async () => {
-        try {
-          const audioBase64 = await blobToBase64(audioBlob);
-          const res = await fetch('/api/daisy/transcribe', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              audioBase64,
-              mimeType: recMime,
-            }),
-          });
-          if (!res.ok || unmountedRef.current) {
-            scheduleIdleHabit();
-            return;
-          }
-          const data = (await res.json()) as { transcript?: string };
-          const rawTranscript = (data.transcript || '').trim();
-          if (!rawTranscript) {
-            scheduleIdleHabit();
-            return;
-          }
-
-          const wake = parseWakePhrase(rawTranscript);
-          if (wake.woke) {
-            if (wake.stopIntent && !wake.remainder) {
-              pauseTourForInteraction();
-              stopSynthSpeech();
-              setIsSpeaking(false);
-              setGestureOverride('listen');
-              scheduleIdleHabit();
-              return;
-            }
-            if (wake.remainder) {
-              await handleSpokenTranscript(wake.remainder);
-            } else {
-              speakNaturalNote("I'm listening. Press and hold me to ask about any part of the page.");
-            }
-            return;
-          }
-
-          await handleSpokenTranscript(rawTranscript);
-        } catch {
-          scheduleIdleHabit();
-        }
-      })();
-    };
-
     try {
-      recorder.stop();
+      recognition.stop();
     } catch {
-      releaseMicTracks();
+      recognitionRef.current = null;
+      isListeningRef.current = false;
+      setIsListening(false);
       scheduleIdleHabit();
     }
-  }, [
-    handleSpokenTranscript,
-    pauseTourForInteraction,
-    releaseMicTracks,
-    scheduleIdleHabit,
-    speakNaturalNote,
-    stopSynthSpeech,
-  ]);
+  }, [scheduleIdleHabit]);
 
   // Desktop Walkie-Talkie Keyboard Shortcut: Press & HOLD 'V' to talk, release 'V' to send
   useEffect(() => {
@@ -1708,17 +1591,7 @@ export function SolvexHolographicGuide({
     };
 
     const handlePart2Ended = () => {
-      isAudioActuallyPlayingRef.current = false;
-      setIsSpeaking(false);
-      setHighlightedElement(null);
-      canvasRef.current?.setVocalFeatures({
-        jawOpen: 0,
-        lipWidth: 0.45,
-        vocalEnergy: 0,
-      });
-      walkthroughStatusRef.current = 'completed';
-      setGestureOverride('welcome');
-      scheduleIdleHabit();
+      finishWalkthrough();
     };
 
     const handlePause = () => {
@@ -1778,10 +1651,27 @@ export function SolvexHolographicGuide({
   }, [
     applyCue,
     attemptPlayDaisyAudio,
-    scheduleIdleHabit,
+    finishWalkthrough,
     setHighlightedElement,
     stopSynthSpeech,
   ]);
+
+  // If browser autoplay is blocked, the first interaction with the introduction starts Daisy's tour.
+  // The hologram itself is outside main-content, so pressing Daisy for walkie-talkie help does not trigger this.
+  useEffect(() => {
+    const main = document.getElementById('main-content');
+    if (!main) return;
+    const startFromContentGesture = () => {
+      if (
+        walkthroughStatusRef.current !== 'playing' ||
+        isAudioActuallyPlayingRef.current ||
+        playInFlightRef.current
+      ) return;
+      void attemptPlayDaisyAudio(virtualTimeRef.current);
+    };
+    main.addEventListener('pointerdown', startFromContentGesture, true);
+    return () => main.removeEventListener('pointerdown', startFromContentGesture, true);
+  }, [attemptPlayDaisyAudio]);
 
   // Tab-return welcome wave when the visitor returns to the SOLVEX tab
   useEffect(() => {
@@ -1963,13 +1853,7 @@ export function SolvexHolographicGuide({
         } else {
           currentT += dt;
           virtualTimeRef.current = currentT;
-          if (currentT >= TOUR_DURATION_SECONDS) {
-            walkthroughStatusRef.current = 'completed';
-            setIsSpeaking(false);
-            setHighlightedElement(null);
-            setGestureOverride('welcome');
-            scheduleIdleHabit();
-          }
+          if (currentT >= TOUR_DURATION_SECONDS) finishWalkthrough();
         }
 
         let targetCueIdx = 0;
@@ -1984,26 +1868,13 @@ export function SolvexHolographicGuide({
         }
       }
 
-      if (!pushedRealFormants) {
-        const replyEl = replyAudioRef.current;
-        if (
-          isSynthSpeakingRef.current &&
-          isAvatarVisibleRef.current &&
-          replyEl &&
-          !replyEl.paused
-        ) {
-          const trackedReply = sampleDynamicLipSync(
-            replyLipSyncRef.current,
-            replyEl.currentTime
-          );
-          canvasRef.current?.setVocalFeatures(trackedReply);
-        } else {
-          canvasRef.current?.setVocalFeatures({
-            jawOpen: 0,
-            lipWidth: 0.45,
-            vocalEnergy: 0,
-          });
-        }
+      // Browser speech boundary events drive Daisy's mouth while native speech is active.
+      if (!pushedRealFormants && !isSynthSpeakingRef.current) {
+        canvasRef.current?.setVocalFeatures({
+          jawOpen: 0,
+          lipWidth: 0.45,
+          vocalEnergy: 0,
+        });
       }
 
       // Track live viewport UV of the exact DOM element Daisy is pointing at AND keep her positioned
