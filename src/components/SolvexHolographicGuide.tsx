@@ -465,6 +465,12 @@ export function SolvexHolographicGuide({
   const walkthroughCompletionNotifiedRef = useRef(false);
   const onWalkthroughCompleteRef = useRef(onWalkthroughComplete);
   onWalkthroughCompleteRef.current = onWalkthroughComplete;
+  const portalHandoffTriggeredRef = useRef(false);
+  const completePortalHandoff = useCallback(() => {
+    if (!walkthroughCompletionNotifiedRef.current || portalHandoffTriggeredRef.current) return;
+    portalHandoffTriggeredRef.current = true;
+    onWalkthroughCompleteRef.current?.();
+  }, []);
   const isAudioActuallyPlayingRef = useRef(false);
   const isSynthSpeakingRef = useRef(false);
   const isProgrammaticScrollRef = useRef(false);
@@ -644,6 +650,7 @@ export function SolvexHolographicGuide({
           vocalEnergy: 0,
         });
         onDone?.();
+        if (walkthroughCompletionNotifiedRef.current) completePortalHandoff();
         if (walkthroughStatusRef.current !== 'playing' && isAvatarVisibleRef.current) {
           scheduleIdleHabit();
         }
@@ -686,9 +693,9 @@ export function SolvexHolographicGuide({
     setGestureOverride('welcome');
     speakNaturalNote(
       "All right! You've seen the introduction. Now let's step into the SOLVEX operational terminal. I'll show you where to make a business inquiry, submit a problem, explore the guest portal, and understand the proof terminal. I'm right here if you need me.",
-      () => onWalkthroughCompleteRef.current?.()
+      completePortalHandoff
     );
-  }, [setHighlightedElement, speakNaturalNote]);
+  }, [completePortalHandoff, setHighlightedElement, speakNaturalNote]);
 
   const smoothScrollToSection = useCallback(
     (
