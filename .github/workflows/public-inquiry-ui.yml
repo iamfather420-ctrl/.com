@@ -6,6 +6,7 @@ on:
     paths:
       - 'src/**'
       - 'package.json'
+      - 'bun.lock'
       - 'vite.config.ts'
       - '.github/workflows/public-inquiry-ui.yml'
   pull_request:
@@ -13,6 +14,7 @@ on:
     paths:
       - 'src/**'
       - 'package.json'
+      - 'bun.lock'
       - 'vite.config.ts'
       - '.github/workflows/public-inquiry-ui.yml'
 permissions:
@@ -22,12 +24,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          node-version: 22
-      - name: Install dependencies
-        run: npm install
+          bun-version: 1.4.5
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
       - name: Type-check
-        run: npm run lint
+        run: bun run lint
       - name: Build public site
-        run: npm run build
+        run: bun run build
