@@ -575,11 +575,10 @@ export function findLiveDomMatch(question: string): {
     'technology',
     'capabilities',
     'marketplace',
-    'contact',
   ];
   const sectionId: WalkthroughSectionId = validSections.includes(rawId as WalkthroughSectionId)
     ? (rawId as WalkthroughSectionId)
-    : 'contact';
+    : 'home';
 
   const heading = bestEl.querySelector('h1, h2, h3, h4')?.textContent?.trim();
   const paragraphs = Array.from(bestEl.querySelectorAll('p'))
