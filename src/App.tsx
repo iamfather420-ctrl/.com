@@ -322,10 +322,9 @@ export default function App() {
                 The introduction ends here. The real work happens inside the terminal.
               </h2>
               <p className="mt-5 max-w-3xl text-base leading-7 text-slate-300">
-                uarefake.com introduces SOLVEX. The operational experience lives at
-                uarefake.space, where visitors can make business inquiries, submit
-                problems, enter the guest portal, and inspect actual processing,
-                verification, and evidence.
+                uarefake.com introduces SOLVEX. The operational experience belongs at
+                uarefake.space. Its intended entry points are Business Inquiry,
+                Problem Submission, Guest Portal, and the Proof Terminal.
               </p>
               <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 {[
@@ -339,7 +338,7 @@ export default function App() {
                   },
                   {
                     title: 'Guest Portal',
-                    description: 'Explore the experience without creating a customer account.',
+                    description: 'Explore the intended guest experience without creating a customer account once the terminal is operational.',
                   },
                   {
                     title: 'Proof Terminal',
