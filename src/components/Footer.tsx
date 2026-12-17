@@ -24,7 +24,7 @@ export function Footer({ onOpenLegal }: FooterProps) {
           <p className="mt-4 text-sm leading-6 text-slate-400">
             uarefake.com is the public introduction. The operational experience,
             business inquiries, problem submissions, guest portal, and proof terminal
-            live in the separate SOLVEX environment.
+            belong in the separate SOLVEX environment at uarefake.space.
           </p>
         </div>
 
