@@ -16,7 +16,7 @@ import {
 import { findLiveDomMatch, matchAnyPageTopic } from '../hologram/pageKnowledge';
 
 // The uploaded Part 2 WAV is Daisy's canonical recorded-voice reference.
- // Part 1 is the voice-matched companion recording; keep both timed tracks intact.
+// Part 1 is the voice-matched companion recording; keep both timed tracks intact.
 const DAISY_PART1_AUDIO_URL = '/assets/aistudio/daisy_part1_matched.mp3';
 const DAISY_PART2_AUDIO_URL =
   '/assets/aistudio/for-those-of-you-visiting-to-explore-a-ttsmaker.app_3aacebb3.wav';
@@ -553,9 +553,6 @@ export function SolvexHolographicGuide({
   const recognitionRef = useRef<DaisyBrowserSpeechRecognition | null>(null);
   const transcriptRef = useRef('');
   const isWalkieHoldingRef = useRef(false);
-  const replyAudioRef = useRef<HTMLAudioElement | null>(null);
-  const replyAudioUrlRef = useRef<string | null>(null);
-  const replyLipSyncRef = useRef<DynamicLipSyncTrack | null>(null);
   const speechGenRef = useRef(0);
   const lastProcessedTranscriptRef = useRef<{ text: string; time: number }>({
     text: '',
@@ -647,7 +644,6 @@ export function SolvexHolographicGuide({
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
-    replyLipSyncRef.current = null;
     isSynthSpeakingRef.current = false;
   }, []);
 
@@ -689,7 +685,7 @@ export function SolvexHolographicGuide({
       const cleaned = text
         .replace(/—/g, ', ')
         .replace(/≠/g, ' is not ')
-        .replace(/\\s+/g, ' ')
+        .replace(/\s+/g, ' ')
         .trim();
 
       if (!cleaned) {
@@ -1915,26 +1911,13 @@ export function SolvexHolographicGuide({
         }
       }
 
-      if (!pushedRealFormants) {
-        const replyEl = replyAudioRef.current;
-        if (
-          isSynthSpeakingRef.current &&
-          isAvatarVisibleRef.current &&
-          replyEl &&
-          !replyEl.paused
-        ) {
-          const trackedReply = sampleDynamicLipSync(
-            replyLipSyncRef.current,
-            replyEl.currentTime
-          );
-          canvasRef.current?.setVocalFeatures(trackedReply);
-        } else {
-          canvasRef.current?.setVocalFeatures({
-            jawOpen: 0,
-            lipWidth: 0.45,
-            vocalEnergy: 0,
-          });
-        }
+      // Browser speech boundary events drive Daisy's mouth while native speech is active.
+      if (!pushedRealFormants && !isSynthSpeakingRef.current) {
+        canvasRef.current?.setVocalFeatures({
+          jawOpen: 0,
+          lipWidth: 0.45,
+          vocalEnergy: 0,
+        });
       }
 
       // Track live viewport UV of the exact DOM element Daisy is pointing at AND keep her positioned
