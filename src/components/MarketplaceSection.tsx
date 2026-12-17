@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ShoppingBag, ArrowUpRight, ArrowRight, Boxes, Workflow, ReceiptText, Network, Building2 } from 'lucide-react';
+import { ShoppingBag, ArrowUpRight } from 'lucide-react';
 import {
   CATALOG_PRODUCTS,
   MARKETPLACE_CATEGORIES,
@@ -16,12 +16,7 @@ interface MarketplaceSectionProps {
   onAddToCart: (product: MarketplaceProduct) => void;
 }
 
-const SOLUTION_PATHS = [
-  { title: 'Finance & Invoice Operations', description: 'Reconciliation, exception handling, payment workflows, and late-invoice resolution.', icon: ReceiptText },
-  { title: 'Distribution & Fulfillment', description: 'Order flow, allocation, delivery coordination, and operational bottlenecks.', icon: Boxes },
-  { title: 'Business Process Automation', description: 'Purpose-built workflows shaped around the way your organization actually operates.', icon: Workflow },
-  { title: 'Systems & Data Integration', description: 'Cross-system coordination, data movement, validation, and process continuity.', icon: Network },
-];
+
 
 export function MarketplaceSection({ cartCount, onOpenCart, onSelectProduct, onAddToCart }: MarketplaceSectionProps) {
   const [selectedCategory, setSelectedCategory] = useState<'All Offerings' | ProductCategory>('All Offerings');
@@ -41,21 +36,25 @@ export function MarketplaceSection({ cartCount, onOpenCart, onSelectProduct, onA
               Solutions built around real problems.
             </h2>
             <p className="mt-4 text-base leading-7 text-slate-200">
-              Explore solution areas or test an available JIT offering. Submit your own business problem and SOLVEX can develop a purpose-built solution for verification and potential marketplace publication.
+              Only solutions that complete terminal testing, independent verification, and formal approval appear here. Candidate solutions and unverified software are never offered for purchase.
             </p>
           </div>
+          {hasReleasedProducts && (
           <button type="button" onClick={onOpenCart} className="inline-flex min-h-[44px] items-center justify-center gap-2.5 self-start rounded-md border border-white/15 bg-[#0D121B] px-5 py-2.5 text-sm font-semibold text-white hover:border-cyan-400/50 hover:bg-[#121926] lg:self-auto">
             <ShoppingBag className="h-4 w-4 text-cyan-400" aria-hidden="true" />
             <span>Cart ({cartCount})</span>
           </button>
+          )}
         </div>
 
+        {hasReleasedProducts && (
         <div role="tablist" aria-label="Marketplace product categories" className="mt-10 flex flex-wrap items-center gap-2 border-b border-white/10 pb-6">
           {MARKETPLACE_CATEGORIES.map((category) => {
             const active = selectedCategory === category;
             return <button key={category} type="button" role="tab" aria-selected={active} onClick={() => setSelectedCategory(category)} className={`min-h-[40px] rounded-md px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${active ? 'bg-blue-600 text-white' : 'border border-white/10 bg-[#0B0F17] text-slate-300 hover:border-white/25 hover:text-white'}`}>{category}</button>;
           })}
         </div>
+        )}
 
         {visibleProducts.length > 0 ? (
           <div className="mt-10 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
@@ -83,28 +82,26 @@ export function MarketplaceSection({ cartCount, onOpenCart, onSelectProduct, onA
             })}
           </div>
         ) : (
-          <div data-daisy-target="marketplace-catalog" className="mt-10">
-            <div className="mb-7 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-              <div>
-                <p className="font-mono text-xs font-semibold tracking-wider text-cyan-400">SOLUTION DISCOVERY</p>
-                <h3 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">Start with the problem. Build the solution.</h3>
-                <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-300">These are starting points for customer problem submissions—not prebuilt or verified products. Submit the actual problem to generate and test its JIT solution.</p>
-              </div>
-              <a href="https://uarefake.space/guest-preview?source=uarefake.com" className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-md bg-cyan-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-cyan-500">Enter SOLVEX <ArrowRight className="h-4 w-4" /></a>
-            </div>
-            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-              {SOLUTION_PATHS.map(({ title, description, icon: Icon }) => <a key={title} href="https://uarefake.space/guest-preview?source=uarefake.com" className="group flex min-h-64 flex-col rounded-xl border border-white/10 bg-[#0B1018] p-6 transition-colors hover:border-cyan-400/50 hover:bg-[#0D1520]">
-                <div className="flex h-12 w-12 items-center justify-center rounded-lg border border-cyan-400/20 bg-cyan-950/40 text-cyan-300"><Icon className="h-6 w-6" /></div>
-                <h4 className="mt-6 text-lg font-semibold text-white">{title}</h4>
-                <p className="mt-3 flex-1 text-sm leading-6 text-slate-400">{description}</p>
-                <span className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-cyan-300 group-hover:text-cyan-200">Submit a problem <ArrowRight className="h-4 w-4" /></span>
-              </a>)}
-            </div>
-            <div className="mt-7 flex flex-col gap-3 rounded-xl border border-white/10 bg-[#090D14] p-5 sm:flex-row sm:items-center sm:justify-between">
-              <div><p className="text-sm font-semibold text-white">Have a problem that doesn't fit a category?</p><p className="mt-1 text-sm text-slate-400">Describe it directly. SOLVEX starts with your problem, not a predefined product.</p></div>
-              <a href="https://uarefake.space/guest-preview?source=uarefake.com" className="inline-flex min-h-[40px] shrink-0 items-center justify-center rounded-md border border-cyan-400/40 px-4 py-2 text-sm font-semibold text-cyan-200 hover:bg-cyan-950/50">Enter as Guest</a>
-            </div>
-          </div>
+          <div data-daisy-target="marketplace-catalog" className="mt-10 rounded-xl border border-white/10 bg-[#0B1018] p-8 sm:p-10">
+            <p className="font-mono text-xs font-semibold tracking-[0.16em] text-cyan-400">MARKETPLACE STATUS</p>
+            <h3 className="mt-3 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+              {hasReleasedProducts ? 'No approved products in this category.' : 'No verified products are currently listed.'}
+            </h3>
+            <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-300">
+              {hasReleasedProducts
+                ? 'Select All Offerings to view the currently approved SOLVEX products.'
+                : 'Products appear here only after successful terminal testing, independent verification, and formal approval. Unreleased candidates and unverified software remain unavailable for purchase.'}
+            </p>
+            {hasReleasedProducts && (
+              <button
+                type="button"
+                onClick={() => setSelectedCategory('All Offerings')}
+                className="mt-6 inline-flex min-h-[40px] items-center justify-center rounded-md border border-cyan-400/40 px-4 py-2 text-sm font-semibold text-cyan-200 hover:bg-cyan-950/50"
+              >
+                View all approved offerings
+              </button>
+            )}
+          </div>/div>
         )}
       </div>
     </section>
