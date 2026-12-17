@@ -30,6 +30,12 @@ export function Footer({ onOpenLegal }: FooterProps) {
               begins with the problem, develops the solution the problem demands, and
               builds purpose-built software to implement that solution.
             </p>
+            <p className="mt-4 font-mono text-[11px] font-semibold tracking-[0.12em] text-cyan-300">
+              DAISY AI OS — COMING SOON
+            </p>
+            <p className="mt-1 text-xs leading-5 text-slate-500">
+              Built Upon The Infinite Space Solution Engine.
+            </p>
           </div>
 
           {/* Navigation Columns */}
