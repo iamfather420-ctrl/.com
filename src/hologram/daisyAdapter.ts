@@ -144,12 +144,12 @@ export const WALKTHROUGH_STOPS: readonly WalkthroughStop[] = [
 ] as const;
 
 const SECTION_KEYWORDS: Array<{ id: WalkthroughSectionId; patterns: RegExp[] }> = [
-  { id: 'marketplace', patterns: [/\b(market|marketplace|shop|store|buy|catalog|cart|paypal|products?)\b/i] },
+  { id: 'marketplace', patterns: [/\b(market|marketplace|shop|store|buy|catalog|cart|paypal|products?|business inquiry|inquiries|contact|email|message|guest portal|guest access|problem submission|submit a problem|proof terminal|partnership)\b/i] },
   { id: 'technology', patterns: [/\b(tech|technology|paradox|nodes?|dfrl|dh|dn|engine|seven|7[- ]stage|architecture)\b/i] },
   { id: 'philosophy', patterns: [/\b(philosophy|principles?|proof|authority|authorization|evidence|prove before power)\b/i] },
   { id: 'singularity', patterns: [/\b(singularity|autonomy|autonomous|funding|invest|stability)\b/i] },
   { id: 'capabilities', patterns: [/\b(capabilit|features?|value|benefits?)\b/i] },
-  { id: 'contact', patterns: [/\b(contact|inquiry|inquiries|email|reach|message)\b/i] },
+
   { id: 'about', patterns: [/\b(about|compare|conventional|what is solvex)\b/i] },
   { id: 'home', patterns: [/\b(home|top|start|welcome|hero)\b/i] },
 ];
@@ -175,10 +175,10 @@ function detectNavigationTarget(question: string): WalkthroughSectionId | undefi
  */
 export class LocalSolvexGuideProvider implements HologramIntelligenceProvider {
   public readonly id = 'local-solvex-guide';
-  public readonly name = 'SOLVEX Local Walkthrough Guide';
+  public readonly name = 'SOLVEX Public Introduction Guide';
   public readonly isDaisyConnected = false;
   public readonly statusSummary =
-    'Local verified SOLVEX guide active · Daisy Haminja adapter ready (not connected)';
+    'Public-page SOLVEX guide active · full Daisy topology and live terminal context not connected';
 
   public async respond(request: DaisyQueryRequest): Promise<DaisyQueryResponse> {
     const q = request.question.trim();
