@@ -100,7 +100,8 @@
 .portal-transition {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  z-index: 20;
+  pointer-events: none;
   display: grid;
   place-items: center;
   align-content: center;
@@ -166,6 +167,8 @@
 }
 
 .daisy-portal-exit {
+  position: relative;
+  z-index: 30;
   transform-origin: 50% 58%;
   animation: daisyPortalExit 2.25s cubic-bezier(0.45, 0, 0.8, 0.3) forwards;
 }
