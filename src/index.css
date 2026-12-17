@@ -96,3 +96,121 @@
     animation: none !important;
   }
 }
+
+.portal-transition {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 2rem;
+  overflow: hidden;
+  background: radial-gradient(circle at center, rgba(7, 28, 48, 0.96) 0%, #020409 58%, #000 100%);
+  animation: portalBackdropIn 520ms ease-out both;
+}
+
+.portal-transition__aperture {
+  position: relative;
+  width: min(48vw, 48vh);
+  min-width: 190px;
+  aspect-ratio: 0.72;
+  overflow: hidden;
+  border: 2px solid rgba(103, 232, 249, 0.88);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(34, 211, 238, 0.26) 0%, rgba(37, 99, 235, 0.18) 34%, rgba(2, 6, 23, 0.98) 72%);
+  box-shadow: 0 0 22px rgba(34, 211, 238, 0.72), 0 0 90px rgba(37, 99, 235, 0.38), inset 0 0 42px rgba(34, 211, 238, 0.38);
+  transform: scale(0.08);
+  animation: portalApertureOpen 2.35s cubic-bezier(0.18, 0.78, 0.18, 1) forwards;
+}
+
+.portal-transition__aperture::before,
+.portal-transition__aperture::after {
+  position: absolute;
+  inset: -14%;
+  border: 1px solid rgba(165, 243, 252, 0.55);
+  border-radius: 50%;
+  content: '';
+}
+
+.portal-transition__aperture::before {
+  animation: portalRingSpin 5s linear infinite;
+}
+
+.portal-transition__aperture::after {
+  inset: 8%;
+  border-color: rgba(96, 165, 250, 0.65);
+  box-shadow: inset 0 0 32px rgba(34, 211, 238, 0.32);
+  animation: portalRingSpin 3.6s linear infinite reverse;
+}
+
+.portal-transition__core {
+  position: absolute;
+  inset: 18%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(103, 232, 249, 0.44), rgba(37, 99, 235, 0.18) 42%, transparent 72%);
+  filter: blur(12px);
+  animation: portalCorePulse 1.4s ease-in-out infinite alternate;
+}
+
+.portal-transition__label {
+  margin: 0;
+  padding: 0 1rem;
+  color: rgba(207, 250, 254, 0.92);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.22em;
+  text-align: center;
+  text-shadow: 0 0 18px rgba(34, 211, 238, 0.5);
+  animation: portalLabelIn 900ms 350ms both;
+}
+
+.daisy-portal-exit {
+  transform-origin: 50% 58%;
+  animation: daisyPortalExit 2.25s cubic-bezier(0.45, 0, 0.8, 0.3) forwards;
+}
+
+@keyframes portalBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes portalApertureOpen {
+  0% { transform: scale(0.08) rotate(-12deg); filter: brightness(0.5); }
+  48% { transform: scale(1.08) rotate(3deg); filter: brightness(1.6); }
+  100% { transform: scale(1) rotate(0deg); filter: brightness(1); }
+}
+
+@keyframes portalRingSpin {
+  from { transform: rotate(0deg) scaleX(0.84); }
+  to { transform: rotate(360deg) scaleX(0.84); }
+}
+
+@keyframes portalCorePulse {
+  from { opacity: 0.55; transform: scale(0.86); }
+  to { opacity: 1; transform: scale(1.08); }
+}
+
+@keyframes portalLabelIn {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes daisyPortalExit {
+  0% { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+  42% { transform: translate3d(0, -5vh, 0) scale(0.78); opacity: 1; }
+  100% { transform: translate3d(0, -9vh, 0) scale(0.04); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portal-transition,
+  .portal-transition__aperture,
+  .portal-transition__aperture::before,
+  .portal-transition__aperture::after,
+  .portal-transition__core,
+  .portal-transition__label,
+  .daisy-portal-exit {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
