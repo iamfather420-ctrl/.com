@@ -101,7 +101,7 @@ export function MarketplaceSection({ cartCount, onOpenCart, onSelectProduct, onA
                 View all approved offerings
               </button>
             )}
-          </div>/div>
+          </div>
         )}
       </div>
     </section>
