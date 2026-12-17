@@ -314,74 +314,6 @@ const VOICE_SECTION_MATCHERS: Array<{ id: WalkthroughSectionId; pattern: RegExp 
   { id: 'home', pattern: /\b(home|top|hero|beginning)\b/i },
 ];
 
-interface DynamicLipSyncTrack {
-  fps: number;
-  jaw: Float32Array;
-  width: Float32Array;
-}
-
-function extractWavLipSyncTrack(wavBuffer: ArrayBuffer): DynamicLipSyncTrack | null {
-  try {
-    if (wavBuffer.byteLength <= 48) return null;
-    const view = new DataView(wavBuffer);
-    const sampleRate = view.getUint32(24, true) || 24000;
-    const dataOffset = 44;
-    const totalSamples = Math.floor((wavBuffer.byteLength - dataOffset) / 2);
-    if (totalSamples <= 0) return null;
-
-    const fps = 25;
-    const samplesPerFrame = Math.max(1, Math.floor(sampleRate / fps));
-    const frameCount = Math.ceil(totalSamples / samplesPerFrame);
-    const jaw = new Float32Array(frameCount);
-    const width = new Float32Array(frameCount);
-
-    for (let f = 0; f < frameCount; f++) {
-      const start = f * samplesPerFrame;
-      const end = Math.min(totalSamples, start + samplesPerFrame);
-      let sumSq = 0;
-      let zeroCross = 0;
-      let prev = 0;
-      const count = Math.max(1, end - start);
-      for (let i = start; i < end; i++) {
-        const s = view.getInt16(dataOffset + i * 2, true) / 32768;
-        sumSq += s * s;
-        if ((s >= 0 && prev < 0) || (s < 0 && prev >= 0)) zeroCross++;
-        prev = s;
-      }
-      const rms = Math.sqrt(sumSq / count);
-      const env = rms > 0.012 ? Math.min(1, Math.pow((rms - 0.012) / 0.16, 0.72)) : 0;
-      const zcr = zeroCross / count;
-      jaw[f] = env * 0.86;
-      width[f] = 0.35 + Math.min(0.55, zcr * 2.8);
-    }
-    return { fps, jaw, width };
-  } catch {
-    return null;
-  }
-}
-
-function sampleDynamicLipSync(track: DynamicLipSyncTrack | null, timeSec: number) {
-  if (!track || track.jaw.length === 0 || timeSec < 0) {
-    return { jawOpen: 0, lipWidth: 0.45, vocalEnergy: 0 };
-  }
-  // +25ms anticipatory co-articulation + smooth linear interpolation between frames
-  const fPos = (timeSec + 0.025) * track.fps;
-  if (fPos >= track.jaw.length - 1) {
-    return { jawOpen: 0, lipWidth: 0.45, vocalEnergy: 0 };
-  }
-  const idx0 = Math.floor(fPos);
-  const idx1 = Math.min(idx0 + 1, track.jaw.length - 1);
-  const frac = fPos - idx0;
-  const jawOpen = track.jaw[idx0] + (track.jaw[idx1] - track.jaw[idx0]) * frac;
-  const lipWidth = track.width[idx0] + (track.width[idx1] - track.width[idx0]) * frac;
-  const vocalEnergy = jawOpen > 0.03 ? Math.min(1, jawOpen * 1.15) : 0;
-  return {
-    jawOpen,
-    lipWidth,
-    vocalEnergy,
-  };
-}
-
 interface DaisySpeechRecognitionAlternative {
   transcript: string;
 }
@@ -1486,6 +1418,9 @@ export function SolvexHolographicGuide({
       isWalkieHoldingRef.current = false;
       isListeningRef.current = false;
       setIsListening(false);
+      speakNaturalNote(
+        'Voice input is not supported by this browser. Please try a browser with built-in speech recognition.'
+      );
       scheduleIdleHabit();
       return;
     }
@@ -1520,6 +1455,9 @@ export function SolvexHolographicGuide({
         isListeningRef.current = false;
         setIsListening(false);
         recognitionRef.current = null;
+        speakNaturalNote(
+          'I could not hear that. Please check microphone permission and try again.'
+        );
         scheduleIdleHabit();
       };
 
@@ -1552,6 +1490,7 @@ export function SolvexHolographicGuide({
     processNativeTranscript,
     rematerializeDaisy,
     scheduleIdleHabit,
+    speakNaturalNote,
     stopSynthSpeech,
   ]);
 
