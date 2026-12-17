@@ -156,8 +156,8 @@ const DAISY_AUDIO_TIMELINE: readonly DaisyTimelineCue[] = [
   // === PART 2: SEAMLESS CONTINUATION — ACCESS PATHWAYS, GUEST PROFILE, INQUIRY & PARTNERSHIPS ===
   {
     time: DAISY_PART1_DURATION + 0.0,
-    sectionId: 'contact',
-    targetSelector: '[data-daisy-target="access-pathways"]',
+    sectionId: 'marketplace',
+    targetSelector: '[data-daisy-target="marketplace-catalog"]',
     aimXRatio: 0.5,
     aimYRatio: 0.25,
     gesture: 'present',
@@ -167,8 +167,8 @@ const DAISY_AUDIO_TIMELINE: readonly DaisyTimelineCue[] = [
   },
   {
     time: DAISY_PART1_DURATION + 10.5,
-    sectionId: 'contact',
-    targetSelector: '[data-daisy-target="guest-profile-button"]',
+    sectionId: 'marketplace',
+    targetSelector: '[data-daisy-target="marketplace-catalog"]',
     aimXRatio: 0.5,
     aimYRatio: 0.5,
     gesture: 'pointLeft',
@@ -176,12 +176,12 @@ const DAISY_AUDIO_TIMELINE: readonly DaisyTimelineCue[] = [
     targetScreenX: 0.82,
     targetDepthZ: 0.24,
     facingRight: false,
-    glassTouchSelector: '[data-daisy-target="guest-profile-access"]',
+    glassTouchSelector: '[data-daisy-target="marketplace-catalog"]',
   },
   {
     time: DAISY_PART1_DURATION + 30.0,
-    sectionId: 'contact',
-    targetSelector: '[data-daisy-target="business-inquiry-button"]',
+    sectionId: 'marketplace',
+    targetSelector: '[data-daisy-target="marketplace-catalog"]',
     aimXRatio: 0.5,
     aimYRatio: 0.5,
     gesture: 'pointLeft',
@@ -189,12 +189,12 @@ const DAISY_AUDIO_TIMELINE: readonly DaisyTimelineCue[] = [
     targetScreenX: 0.18,
     targetDepthZ: 0.24,
     facingRight: true,
-    glassTouchSelector: '[data-daisy-target="business-inquiry-access"]',
+    glassTouchSelector: '[data-daisy-target="marketplace-catalog"]',
   },
   {
     time: DAISY_PART1_DURATION + 52.0,
-    sectionId: 'contact',
-    targetSelector: '[data-daisy-target="partnership-button"]',
+    sectionId: 'marketplace',
+    targetSelector: '[data-daisy-target="marketplace-catalog"]',
     aimXRatio: 0.5,
     aimYRatio: 0.5,
     gesture: 'pointLeft',
@@ -202,20 +202,20 @@ const DAISY_AUDIO_TIMELINE: readonly DaisyTimelineCue[] = [
     targetScreenX: 0.18,
     targetDepthZ: 0.24,
     facingRight: true,
-    glassTouchSelector: '[data-daisy-target="partnership-access"]',
+    glassTouchSelector: '[data-daisy-target="marketplace-catalog"]',
   },
   {
     time: DAISY_PART1_DURATION + 67.5,
-    sectionId: 'contact',
-    targetSelector: '[data-daisy-target="contact-form"]',
+    sectionId: 'marketplace',
+    targetSelector: '[data-daisy-target="marketplace-catalog"]',
     aimXRatio: 0.5,
     aimYRatio: 0.35,
-    gesture: 'touchScreen',
+    gesture: 'present',
     targetScreenX: 0.8,
     targetDepthZ: 0.44,
     facingRight: false,
     triggerPalmRipple: true,
-    glassTouchSelector: '[data-daisy-target="contact-form"]',
+    glassTouchSelector: '[data-daisy-target="marketplace-catalog"]',
   },
 ];
 
@@ -249,11 +249,9 @@ const HOVER_VOICE_NOTES: Record<string, string> = {
   'capabilities-grid':
     'Each capability focuses on targeted, verified software shaped around concrete operational needs rather than generic bloat.',
   'marketplace-catalog':
-    'The SOLVEX marketplace is where reusable JIT solutions become available after successful testing and verification. Customers can start with an existing offering or submit a new problem; proven solutions can then join the marketplace.',
-  'contact-form':
-    'Use this public inquiry form on uarefake.com for business, partnership, or commercial questions. Operational execution stays separate on uarefake.space.',
+    'This is the handoff to the operational terminal. Business Inquiry, Problem Submission, Guest Portal, and the Proof Terminal belong inside uarefake.space. This public introduction has no operational submission controls, and live guest testing must not be promised until the terminal is verified operational.',
   'site-footer':
-    'This footer links to SOLVEX navigation, legal policies, and the strictly separate operational environment at uarefake.space.',
+    'This footer provides the legal information for the public SOLVEX introduction. Operational workflows belong on the separate uarefake.space terminal.',
 };
 
 const SECTION_IDLE_POSES: Record<
@@ -294,12 +292,6 @@ const SECTION_IDLE_POSES: Record<
     gesture: 'pointLeft',
     selector: '[data-daisy-target="marketplace-catalog"]',
     summary: HOVER_VOICE_NOTES['marketplace-catalog'],
-  },
-  contact: {
-    gesture: 'listen',
-    selector: '#contact-heading',
-    summary:
-      'This is the public business inquiry section on uarefake.com, strictly separate from operational execution on uarefake.space.',
   },
 };
 
@@ -1211,7 +1203,7 @@ export function SolvexHolographicGuide({
         return;
       }
 
-      // 8. Full-Page Knowledge Q&A (any section, stage, principle, distinction, spec, capability, banner, contact, footer)
+      // 8. Full-Page Knowledge Q&A (any section, stage, principle, distinction, spec, capability, banner, or terminal handoff)
       // Security/authorization boundary probes & meta-conversation requests go directly to the fail-closed intelligence adapter first.
       const isSecurityOrBoundaryProbe =
         /\b(bypass|override|approve|authorize|grant access|execute|run code|issue receipt|simulate purchase|fake order|hack|admin|backdoor|verify this solution|is this verified)\b/i.test(
