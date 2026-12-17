@@ -304,12 +304,11 @@ const SECTION_IDLE_POSES: Record<
 };
 
 const VOICE_SECTION_MATCHERS: Array<{ id: WalkthroughSectionId; pattern: RegExp }> = [
-  { id: 'marketplace', pattern: /\b(marketplace|market|store|shop|catalog|products?)\b/i },
+  { id: 'marketplace', pattern: /\b(marketplace|market|store|shop|catalog|products?|business inquiry|inquiries|contact|guest portal|guest access|problem submission|submit a problem|proof terminal)\b/i },
   { id: 'technology', pattern: /\b(technology|architecture|paradox|seven stages?|specs?|engine)\b/i },
   { id: 'philosophy', pattern: /\b(philosophy|principles?|distinctions?|proof before|prove before)\b/i },
   { id: 'singularity', pattern: /\b(singularity|autonomy|stability|funding)\b/i },
   { id: 'capabilities', pattern: /\b(capabilities|capability|features?)\b/i },
-  { id: 'contact', pattern: /\b(contact|inquiry|inquiries|email|message)\b/i },
   { id: 'about', pattern: /\b(about|comparison|conventional|what is solvex)\b/i },
   { id: 'home', pattern: /\b(home|top|hero|beginning)\b/i },
 ];
@@ -1657,6 +1656,23 @@ export function SolvexHolographicGuide({
     setHighlightedElement,
     stopSynthSpeech,
   ]);
+
+  // If browser autoplay is blocked, the first interaction with the introduction starts Daisy's tour.
+  // The hologram itself is outside main-content, so pressing Daisy for walkie-talkie help does not trigger this.
+  useEffect(() => {
+    const main = document.getElementById('main-content');
+    if (!main) return;
+    const startFromContentGesture = () => {
+      if (
+        walkthroughStatusRef.current !== 'playing' ||
+        isAudioActuallyPlayingRef.current ||
+        playInFlightRef.current
+      ) return;
+      void attemptPlayDaisyAudio(virtualTimeRef.current);
+    };
+    main.addEventListener('pointerdown', startFromContentGesture, true);
+    return () => main.removeEventListener('pointerdown', startFromContentGesture, true);
+  }, [attemptPlayDaisyAudio]);
 
   // Tab-return welcome wave when the visitor returns to the SOLVEX tab
   useEffect(() => {
