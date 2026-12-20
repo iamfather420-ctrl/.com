@@ -75,7 +75,9 @@ export default function App() {
     let cancelled = false;
     const loadCatalog = async () => {
       try {
-        const response = await fetch('/api/marketplace/catalog', {
+        const catalogEndpoint = import.meta.env?.VITE_SOLVEX_MARKETPLACE_CATALOG_URL?.trim() ||
+          'https://solvex-kinetic-120-clone.onrender.com/api/enterprise/marketplace/catalog';
+        const response = await fetch(catalogEndpoint, {
           headers: { Accept: 'application/json' },
           cache: 'no-store',
         });
