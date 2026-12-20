@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ShoppingBag, ArrowUpRight } from 'lucide-react';
 import {
-  CATALOG_PRODUCTS,
   MARKETPLACE_CATEGORIES,
   MarketplaceProduct,
   ProductCategory,
@@ -10,6 +9,7 @@ import {
 } from '../data/catalog';
 
 interface MarketplaceSectionProps {
+  products: readonly MarketplaceProduct[];
   cartCount: number;
   onOpenCart: () => void;
   onSelectProduct: (product: MarketplaceProduct) => void;
@@ -18,13 +18,13 @@ interface MarketplaceSectionProps {
 
 
 
-export function MarketplaceSection({ cartCount, onOpenCart, onSelectProduct, onAddToCart }: MarketplaceSectionProps) {
+export function MarketplaceSection({ products, cartCount, onOpenCart, onSelectProduct, onAddToCart }: MarketplaceSectionProps) {
   const [selectedCategory, setSelectedCategory] = useState<'All Offerings' | ProductCategory>('All Offerings');
   const visibleProducts = useMemo(() => {
-    const approved = CATALOG_PRODUCTS.filter((product) => product.approvedForCommercialRelease);
+    const approved = products.filter((product) => product.approvedForCommercialRelease);
     return selectedCategory === 'All Offerings' ? approved : approved.filter((product) => product.category === selectedCategory);
-  }, [selectedCategory]);
-  const hasReleasedProducts = CATALOG_PRODUCTS.some((product) => product.approvedForCommercialRelease);
+  }, [products, selectedCategory]);
+  const hasReleasedProducts = products.some((product) => product.approvedForCommercialRelease);
 
   return (
     <section id="marketplace" aria-labelledby="marketplace-heading" className="relative border-t border-white/10 bg-[#06080C]/45 py-24 sm:py-28">
