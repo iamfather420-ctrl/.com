@@ -212,51 +212,6 @@ async function createServer() {
     }
   });
 
-  // Public read-only proxy to the canonical Full-Build marketplace catalog.
-  // The upstream URL is server-side configuration; no private token is exposed.
-  app.options('/api/marketplace/catalog', (_req, res) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Accept');
-    res.status(204).end();
-  });
-
-  app.get('/api/marketplace/catalog', async (_req, res) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
-    const configuredBase = process.env.SOLVEX_MARKETPLACE_API_BASE_URL?.trim();
-    if (!configuredBase) {
-      res.setHeader('Cache-Control', 'no-store');
-      res.status(503).json({ state: 'AUTHORITATIVE_CATALOG_UNAVAILABLE', products: [] });
-      return;
-    }
-
-    try {
-      const base = new URL(configuredBase);
-      if (base.protocol !== 'https:') {
-        throw new Error('Marketplace upstream must use HTTPS.');
-      }
-      const upstream = await fetch(new URL('/api/enterprise/marketplace/catalog', base), {
-        method: 'GET',
-        headers: { accept: 'application/json' },
-        signal: AbortSignal.timeout(8000),
-      });
-      if (!upstream.ok) {
-        throw new Error(`Marketplace upstream returned HTTP ${upstream.status}.`);
-      }
-      const payload = await upstream.json() as { state?: unknown; products?: unknown };
-      if (payload.state !== 'AUTHORITATIVE_PUBLISHED_CATALOG' || !Array.isArray(payload.products)) {
-        throw new Error('Marketplace upstream returned an invalid catalog envelope.');
-      }
-      res.status(200).json(payload);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Catalog upstream failed.';
-      console.error('[marketplace/catalog]', message);
-      res.setHeader('Cache-Control', 'no-store');
-      res.status(503).json({ state: 'AUTHORITATIVE_CATALOG_UNAVAILABLE', products: [] });
-    }
-  });
-
   // Mount Vite middleware in dev, or serve static dist/ in production
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
