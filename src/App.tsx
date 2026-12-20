@@ -42,6 +42,7 @@ export default function App() {
   const [selectedProduct, setSelectedProduct] =
     useState<MarketplaceProduct | null>(null);
   const [legalDoc, setLegalDoc] = useState<LegalDocumentType>(null);
+  const [marketplaceProducts, setMarketplaceProducts] = useState<MarketplaceProduct[]>([]);
 
   useEffect(() => {
     const observers: IntersectionObserver[] = [];
@@ -68,6 +69,54 @@ export default function App() {
     return () => {
       observers.forEach((observer) => observer.disconnect());
     };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadCatalog = async () => {
+      try {
+        const response = await fetch('/api/marketplace/catalog', {
+          headers: { Accept: 'application/json' },
+          cache: 'no-store',
+        });
+        if (!response.ok) throw new Error(`Catalog request failed: ${response.status}`);
+        const payload = await response.json() as { state?: unknown; products?: unknown };
+        if (payload.state !== 'AUTHORITATIVE_PUBLISHED_CATALOG' || !Array.isArray(payload.products)) {
+          throw new Error('Authoritative catalog envelope is invalid.');
+        }
+        const allowedCategories = new Set([
+          'Approved JIT Software',
+          'Purpose-Built Business Software',
+          'SOLVEX Products',
+          'SOLVEX Services',
+        ]);
+        const safeProducts = payload.products.filter((value): value is MarketplaceProduct => {
+          if (!value || typeof value !== 'object') return false;
+          const product = value as Partial<MarketplaceProduct>;
+          return typeof product.id === 'string' &&
+            typeof product.slug === 'string' &&
+            typeof product.name === 'string' &&
+            typeof product.category === 'string' && allowedCategories.has(product.category) &&
+            typeof product.shortDescription === 'string' &&
+            typeof product.description === 'string' &&
+            Number.isSafeInteger(product.priceCents) && Number(product.priceCents) > 0 &&
+            product.currency === 'USD' &&
+            product.availability === 'available' &&
+            product.approvedForCommercialRelease === true &&
+            typeof product.purpose === 'string' &&
+            typeof product.problemAddressed === 'string' &&
+            Array.isArray(product.capabilities) &&
+            Array.isArray(product.features) &&
+            Array.isArray(product.compatibility);
+        });
+        if (!cancelled) setMarketplaceProducts(safeProducts);
+      } catch (error) {
+        console.error('[marketplace/catalog]', error);
+        if (!cancelled) setMarketplaceProducts([]);
+      }
+    };
+    void loadCatalog();
+    return () => { cancelled = true; };
   }, []);
 
   const handleAddToCart = (product: MarketplaceProduct) => {
@@ -385,6 +434,7 @@ export default function App() {
 
         {/* SOLVEX COMMERCIAL MARKETPLACE */}
         <MarketplaceSection
+          products={marketplaceProducts}
           cartCount={totalCartCount}
           onOpenCart={() => setIsCartOpen(true)}
           onSelectProduct={(product) => setSelectedProduct(product)}
