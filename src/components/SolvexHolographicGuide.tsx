@@ -491,6 +491,7 @@ export function SolvexHolographicGuide({
   const audioPart2Ref = useRef<HTMLAudioElement | null>(null);
   const activeAudioPartRef = useRef<1 | 2>(1);
   const playInFlightRef = useRef(false);
+  const audioUnlockHandlerRef = useRef<(() => void) | null>(null);
 
   const [isWalkingToSection, setIsWalkingToSection] = useState(false);
   const [gestureOverride, setGestureOverride] =
@@ -951,6 +952,13 @@ export function SolvexHolographicGuide({
         await activeEl.play();
         isAudioActuallyPlayingRef.current = true;
         setIsSpeaking(true);
+        // If autoplay was blocked, the first real visitor gesture retries playback.
+        // Remove the one-shot listeners as soon as audio successfully starts.
+        if (audioUnlockHandlerRef.current) {
+          window.removeEventListener('pointerdown', audioUnlockHandlerRef.current);
+          window.removeEventListener('keydown', audioUnlockHandlerRef.current);
+          audioUnlockHandlerRef.current = null;
+        }
       } catch {
         isAudioActuallyPlayingRef.current = false;
         setIsSpeaking(false);
@@ -1745,6 +1753,22 @@ export function SolvexHolographicGuide({
     audio2.addEventListener('pause', handlePause);
     audio2.addEventListener('play', handlePlay);
 
+    // Browsers may reject audible autoplay. Keep the visual tour running, then
+    // retry audio synchronously from the first genuine visitor gesture.
+    const resumeAudioOnGesture = () => {
+      if (
+        walkthroughStatusRef.current !== 'playing' ||
+        isAudioActuallyPlayingRef.current ||
+        playInFlightRef.current
+      ) {
+        return;
+      }
+      void attemptPlayDaisyAudio(virtualTimeRef.current);
+    };
+    audioUnlockHandlerRef.current = resumeAudioOnGesture;
+    window.addEventListener('pointerdown', resumeAudioOnGesture, { passive: true });
+    window.addEventListener('keydown', resumeAudioOnGesture);
+
     // Beam in & auto-start walkthrough immediately when the page loads
     applyCue(0);
     const startTimer = window.setTimeout(() => {
@@ -1753,6 +1777,11 @@ export function SolvexHolographicGuide({
 
     return () => {
       window.clearTimeout(startTimer);
+      if (audioUnlockHandlerRef.current) {
+        window.removeEventListener('pointerdown', audioUnlockHandlerRef.current);
+        window.removeEventListener('keydown', audioUnlockHandlerRef.current);
+        audioUnlockHandlerRef.current = null;
+      }
       audio1.removeEventListener('ended', handlePart1Ended);
       audio1.removeEventListener('pause', handlePause);
       audio1.removeEventListener('play', handlePlay);
