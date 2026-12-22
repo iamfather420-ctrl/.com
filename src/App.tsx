@@ -221,14 +221,6 @@ export default function App() {
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </a>
 
-                  <a
-                    href="https://uarefake.space/guest-preview?source=uarefake.com&entry=guest"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-cyan-400/45 bg-cyan-950/45 px-5 py-3 text-sm font-semibold text-cyan-100 whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-cyan-300 hover:bg-cyan-900/55"
-                  >
-                    Enter as Guest
-                  </a>
 
                   <a
                     href="#marketplace"
