@@ -153,11 +153,11 @@ const DAISY_AUDIO_TIMELINE: readonly DaisyTimelineCue[] = [
     glassTouchSelector: '[data-daisy-target="marketplace-catalog"]',
   },
 
-  // === PART 2: SEAMLESS CONTINUATION — ACCESS PATHWAYS, GUEST PROFILE, INQUIRY & PARTNERSHIPS ===
+  // === PART 2: GUEST PROFILE, PUBLIC INQUIRY, PARTNERSHIP & DOMAIN HANDOFF ===
   {
     time: DAISY_PART1_DURATION + 0.0,
-    sectionId: 'marketplace',
-    targetSelector: '[data-daisy-target="marketplace-catalog"]',
+    sectionId: 'contact',
+    targetSelector: '[data-daisy-target="guest-profile-button"]',
     aimXRatio: 0.5,
     aimYRatio: 0.25,
     gesture: 'present',
@@ -167,8 +167,8 @@ const DAISY_AUDIO_TIMELINE: readonly DaisyTimelineCue[] = [
   },
   {
     time: DAISY_PART1_DURATION + 10.5,
-    sectionId: 'marketplace',
-    targetSelector: '[data-daisy-target="marketplace-catalog"]',
+    sectionId: 'contact',
+    targetSelector: '[data-daisy-target="guest-profile-button"]',
     aimXRatio: 0.5,
     aimYRatio: 0.5,
     gesture: 'pointLeft',
@@ -176,12 +176,12 @@ const DAISY_AUDIO_TIMELINE: readonly DaisyTimelineCue[] = [
     targetScreenX: 0.82,
     targetDepthZ: 0.24,
     facingRight: false,
-    glassTouchSelector: '[data-daisy-target="marketplace-catalog"]',
+    glassTouchSelector: '[data-daisy-target="guest-profile-button"]',
   },
   {
     time: DAISY_PART1_DURATION + 30.0,
-    sectionId: 'marketplace',
-    targetSelector: '[data-daisy-target="marketplace-catalog"]',
+    sectionId: 'contact',
+    targetSelector: '[data-daisy-target="partnership-button"]',
     aimXRatio: 0.5,
     aimYRatio: 0.5,
     gesture: 'pointLeft',
@@ -189,12 +189,12 @@ const DAISY_AUDIO_TIMELINE: readonly DaisyTimelineCue[] = [
     targetScreenX: 0.18,
     targetDepthZ: 0.24,
     facingRight: true,
-    glassTouchSelector: '[data-daisy-target="marketplace-catalog"]',
+    glassTouchSelector: '[data-daisy-target="partnership-button"]',
   },
   {
     time: DAISY_PART1_DURATION + 52.0,
-    sectionId: 'marketplace',
-    targetSelector: '[data-daisy-target="marketplace-catalog"]',
+    sectionId: 'contact',
+    targetSelector: '[data-daisy-target="contact-form"]',
     aimXRatio: 0.5,
     aimYRatio: 0.5,
     gesture: 'pointLeft',
@@ -202,12 +202,12 @@ const DAISY_AUDIO_TIMELINE: readonly DaisyTimelineCue[] = [
     targetScreenX: 0.18,
     targetDepthZ: 0.24,
     facingRight: true,
-    glassTouchSelector: '[data-daisy-target="marketplace-catalog"]',
+    glassTouchSelector: '[data-daisy-target="contact-form"]',
   },
   {
     time: DAISY_PART1_DURATION + 67.5,
-    sectionId: 'marketplace',
-    targetSelector: '[data-daisy-target="marketplace-catalog"]',
+    sectionId: 'contact',
+    targetSelector: '[data-daisy-target="site-footer"]',
     aimXRatio: 0.5,
     aimYRatio: 0.35,
     gesture: 'present',
@@ -215,7 +215,7 @@ const DAISY_AUDIO_TIMELINE: readonly DaisyTimelineCue[] = [
     targetDepthZ: 0.44,
     facingRight: false,
     triggerPalmRipple: true,
-    glassTouchSelector: '[data-daisy-target="marketplace-catalog"]',
+    glassTouchSelector: '[data-daisy-target="site-footer"]',
   },
 ];
 
