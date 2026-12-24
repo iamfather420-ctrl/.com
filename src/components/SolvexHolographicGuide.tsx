@@ -249,7 +249,9 @@ const HOVER_VOICE_NOTES: Record<string, string> = {
   'capabilities-grid':
     'Each capability focuses on targeted, verified software shaped around concrete operational needs rather than generic bloat.',
   'marketplace-catalog':
-    'This is the handoff to the operational terminal. Business Inquiry, Problem Submission, Guest Portal, and the Proof Terminal belong inside uarefake.space. This public introduction has no operational submission controls, and live guest testing must not be promised until the terminal is verified operational.',
+    'This is the public SOLVEX Commercial Marketplace. It lists only software that has passed independent verification, separate runtime testing, product-correctness checks, and formal commercial approval. An empty catalog means nothing has been released prematurely.',
+  'contact-form':
+    'This is the public business inquiry form. You can contact the SOLVEX team or explore a partnership here; operational problem submission and proof-terminal execution remain on uarefake.space.',
   'site-footer':
     'This footer provides the legal information for the public SOLVEX introduction. Operational workflows belong on the separate uarefake.space terminal.',
 };
@@ -293,10 +295,16 @@ const SECTION_IDLE_POSES: Record<
     selector: '[data-daisy-target="marketplace-catalog"]',
     summary: HOVER_VOICE_NOTES['marketplace-catalog'],
   },
+  contact: {
+    gesture: 'present',
+    selector: '[data-daisy-target="contact-form"]',
+    summary: HOVER_VOICE_NOTES['contact-form'],
+  },
 };
 
 const VOICE_SECTION_MATCHERS: Array<{ id: WalkthroughSectionId; pattern: RegExp }> = [
-  { id: 'marketplace', pattern: /\b(marketplace|market|store|shop|catalog|products?|business inquiry|inquiries|contact|guest portal|guest access|problem submission|submit a problem|proof terminal)\b/i },
+  { id: 'marketplace', pattern: /\b(marketplace|market|store|shop|catalog|products?|cart|paypal)\b/i },
+  { id: 'contact', pattern: /\b(business inquiry|inquiries|contact|email|message|guest portal|guest access|guest profile|problem submission|submit a problem|proof terminal|partnership)\b/i },
   { id: 'technology', pattern: /\b(technology|architecture|paradox|seven stages?|specs?|engine)\b/i },
   { id: 'philosophy', pattern: /\b(philosophy|principles?|distinctions?|proof before|prove before)\b/i },
   { id: 'singularity', pattern: /\b(singularity|autonomy|stability|funding)\b/i },
