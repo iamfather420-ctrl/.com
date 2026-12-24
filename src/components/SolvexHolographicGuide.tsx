@@ -194,7 +194,7 @@ const DAISY_AUDIO_TIMELINE: readonly DaisyTimelineCue[] = [
   {
     time: DAISY_PART1_DURATION + 52.0,
     sectionId: 'contact',
-    targetSelector: '[data-daisy-target="contact-form"]',
+    targetSelector: '[data-daisy-target="business-inquiry-button"]',
     aimXRatio: 0.5,
     aimYRatio: 0.5,
     gesture: 'pointLeft',
@@ -202,7 +202,7 @@ const DAISY_AUDIO_TIMELINE: readonly DaisyTimelineCue[] = [
     targetScreenX: 0.18,
     targetDepthZ: 0.24,
     facingRight: true,
-    glassTouchSelector: '[data-daisy-target="contact-form"]',
+    glassTouchSelector: '[data-daisy-target="business-inquiry-button"]',
   },
   {
     time: DAISY_PART1_DURATION + 67.5,
