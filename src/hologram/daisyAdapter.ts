@@ -7,7 +7,8 @@ export type WalkthroughSectionId =
   | 'philosophy'
   | 'technology'
   | 'capabilities'
-  | 'marketplace';
+  | 'marketplace'
+  | 'contact';
 
 export type HologramGesture =
   | 'arrive'
@@ -132,19 +133,31 @@ export const WALKTHROUGH_STOPS: readonly WalkthroughStop[] = [
   },
   {
     sectionId: 'marketplace',
-    title: 'Operational Terminal Handoff',
-    panelTitle: 'uarefake.space',
-    panelDetail: 'Business Inquiry · Problem Submission · Guest Portal · Proof Terminal',
+    title: 'SOLVEX Commercial Marketplace',
+    panelTitle: 'Verified Software Catalog',
+    panelDetail: 'Only independently verified and commercially approved products are listed',
     gesture: 'present',
     spokenText:
-      'This public page is the introduction. The operational experience belongs inside uarefake.space, where visitors will find Business Inquiry, Problem Submission, Guest Portal, and the Proof Terminal. These are not separate workflows on this public site. The terminal must be operational before guest testing or live proof workflows can be used.',
+      'Here is the SOLVEX Commercial Marketplace. It lists only products that have passed independent solution verification, separate software runtime testing, product-correctness checks, and formal commercial approval. If the catalog is empty, that is intentional: nothing is listed until it qualifies. Operational problem submission and the proof terminal remain on uarefake.space.',
     simpleText:
-      'This page introduces SOLVEX. The actual business inquiry, problem submission, guest portal, and proof terminal belong inside uarefake.space. I will take you there after the walkthrough.',
+      'This is the public catalog for approved SOLVEX products. Products appear only after verification and commercial approval. To submit a problem or use the operational terminal, continue to uarefake.space.',
+  },
+  {
+    sectionId: 'contact',
+    title: 'Public Business Inquiries',
+    panelTitle: 'Business Contact & Partnership',
+    panelDetail: 'Contact the SOLVEX team here; operational problem submission remains on uarefake.space',
+    gesture: 'pointLeft',
+    spokenText:
+      'This section is the public business inquiry form. Organizations can contact the SOLVEX team or explore partnership opportunities here. Guest testing, problem submission, and the proof terminal remain in the separate operational environment at uarefake.space.',
+    simpleText:
+      'You can contact the SOLVEX team or ask about a partnership here. To submit a problem or use the guest and proof terminal, go to uarefake.space.',
   },
 ] as const;
 
 const SECTION_KEYWORDS: Array<{ id: WalkthroughSectionId; patterns: RegExp[] }> = [
-  { id: 'marketplace', patterns: [/\b(market|marketplace|shop|store|buy|catalog|cart|paypal|products?|business inquiry|inquiries|contact|email|message|guest portal|guest access|problem submission|submit a problem|proof terminal|partnership)\b/i] },
+  { id: 'marketplace', patterns: [/\b(market|marketplace|shop|store|buy|catalog|cart|paypal|products?)\b/i] },
+  { id: 'contact', patterns: [/\b(contact|email|message|business inquiry|inquiries|guest portal|guest access|guest profile|problem submission|submit a problem|proof terminal|partnership|collaboration)\b/i] },
   { id: 'technology', patterns: [/\b(tech|technology|paradox|nodes?|dfrl|dh|dn|engine|seven|7[- ]stage|architecture)\b/i] },
   { id: 'philosophy', patterns: [/\b(philosophy|principles?|proof|authority|authorization|evidence|prove before power)\b/i] },
   { id: 'singularity', patterns: [/\b(singularity|autonomy|autonomous|funding|invest|stability)\b/i] },
