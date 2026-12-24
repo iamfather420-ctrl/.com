@@ -77,7 +77,7 @@ const SECTION_MOOD_RGB: Record<WalkthroughSectionId, [number, number, number]> =
   technology: [0.12, 0.85, 0.94],
   capabilities: [0.18, 0.81, 0.94],
   marketplace: [0.72, 0.91, 1.0],
-  contact: [0.22, 0.84, 0.8],
+  contact: [0.3, 0.76, 0.96],
 };
 
 export interface VocalFeatures {

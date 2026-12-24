@@ -42,6 +42,7 @@ export default function App() {
   const [selectedProduct, setSelectedProduct] =
     useState<MarketplaceProduct | null>(null);
   const [legalDoc, setLegalDoc] = useState<LegalDocumentType>(null);
+  const [isPortalTransitioning, setIsPortalTransitioning] = useState(false);
   const [marketplaceProducts, setMarketplaceProducts] = useState<MarketplaceProduct[]>([]);
 
   useEffect(() => {
@@ -70,6 +71,14 @@ export default function App() {
       observers.forEach((observer) => observer.disconnect());
     };
   }, []);
+
+  useEffect(() => {
+    if (!isPortalTransitioning) return;
+    const redirectTimer = window.setTimeout(() => {
+      window.location.assign('https://uarefake.space/');
+    }, 2800);
+    return () => window.clearTimeout(redirectTimer);
+  }, [isPortalTransitioning]);
 
   useEffect(() => {
     let cancelled = false;
@@ -465,12 +474,26 @@ export default function App() {
       />
 
       {/* Interactive 3D Holographic Business Representative & Walkthrough */}
-      <SolvexHolographicGuide
-        activeSection={activeSection as WalkthroughSectionId}
-        onOpenCart={() => setIsCartOpen(true)}
-        onCloseCart={() => setIsCartOpen(false)}
-        onOpenLegal={(docType) => setLegalDoc(docType)}
-      />
+      <div className={isPortalTransitioning ? 'daisy-portal-exit' : undefined}>
+        <SolvexHolographicGuide
+          activeSection={activeSection as WalkthroughSectionId}
+          onOpenCart={() => setIsCartOpen(true)}
+          onCloseCart={() => setIsCartOpen(false)}
+          onOpenLegal={(docType) => setLegalDoc(docType)}
+          onWalkthroughComplete={() => setIsPortalTransitioning(true)}
+        />
+      </div>
+
+      {isPortalTransitioning && (
+        <div className="portal-transition" role="status" aria-live="polite">
+          <div className="portal-transition__aperture" aria-hidden="true">
+            <div className="portal-transition__core" />
+          </div>
+          <p className="portal-transition__label">
+            ENTERING THE SOLVEX OPERATIONAL TERMINAL
+          </p>
+        </div>
+      )}
     </div>
   );
 }
