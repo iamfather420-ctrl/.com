@@ -28,7 +28,9 @@ import {
   DaisyAdapterConfig,
   WalkthroughSectionId,
 } from '../hologram/daisyAdapter';
-import { findLiveDomMatch, matchAnyPageTopic } from '../hologram/pageKnowledge';
+import { DaisyPresenceControls } from './DaisyPresenceControls';
+import { useDaisyPresence } from '../hologram/presence/useDaisyPresence';
+import { DAISY_UNAVAILABLE_MESSAGE } from '../hologram/presence/types';
 
 // Play order is Part 1 then Part 2. Canonical Daisy voice is the Part 2 WAV.
 // Default Part 1 (daisy_part1_matched.mp3) is a different recording and is not canonical.
@@ -679,7 +681,12 @@ export function SolvexHolographicGuide({
   // Dynamic replies play canonical Daisy audio when the adapter can supply it.
   // Otherwise the reply is shown as text with a visible "Voice unavailable" notice.
   const presentDaisyReply = useCallback(
-    (text: string, onDone?: () => void, _keepConversing = false) => {
+    (
+      text: string,
+      onDone?: () => void,
+      _keepConversing = false,
+      sessionAudio?: Uint8Array | null
+    ) => {
       if (audioRef.current && !audioRef.current.paused) audioRef.current.pause();
       if (audioPart2Ref.current && !audioPart2Ref.current.paused) audioPart2Ref.current.pause();
       isAudioActuallyPlayingRef.current = false;
@@ -715,28 +722,15 @@ export function SolvexHolographicGuide({
         }
       };
 
-      void voiceAdapter.resolveUtterance(cleaned).then(async (resolution) => {
-        if (myGen !== speechGenRef.current || unmountedRef.current) {
-          if (resolution.kind === 'canonical-audio') resolution.revoke?.();
-          return;
-        }
-
-        if (resolution.kind !== 'canonical-audio') {
-          setDaisyVoiceUnavailable(true);
-          setIsSpeaking(false);
-          const displayMs = Math.min(12000, Math.max(2800, cleaned.length * 42));
-          replyDoneTimerRef.current = window.setTimeout(finish, displayMs);
-          return;
-        }
-
+      const playCanonical = async (audioUrl: string, revoke?: () => void) => {
         try {
           const replyAudio = replyAudioRef.current ?? new Audio();
           replyAudioRef.current = replyAudio;
-          if (/^https?:/i.test(resolution.audioUrl)) {
+          if (/^https?:/i.test(audioUrl)) {
             replyAudio.crossOrigin = 'anonymous';
           }
-          replyAudio.src = resolution.audioUrl;
-          replyRevokeRef.current = resolution.revoke ?? null;
+          replyAudio.src = audioUrl;
+          replyRevokeRef.current = revoke ?? null;
           const analyser = attachAudioAnalyser(replyAudio);
           replyAnalyserRef.current = analyser;
           await analyser?.resume();
@@ -755,10 +749,46 @@ export function SolvexHolographicGuide({
           const displayMs = Math.min(12000, Math.max(2800, cleaned.length * 42));
           replyDoneTimerRef.current = window.setTimeout(finish, displayMs);
         }
+      };
+
+      if (sessionAudio && sessionAudio.byteLength > 0) {
+        const blob = new Blob([sessionAudio.slice()], { type: 'audio/wav' });
+        const audioUrl = URL.createObjectURL(blob);
+        void playCanonical(audioUrl, () => URL.revokeObjectURL(audioUrl));
+        return;
+      }
+
+      void voiceAdapter.resolveUtterance(cleaned).then(async (resolution) => {
+        if (myGen !== speechGenRef.current || unmountedRef.current) {
+          if (resolution.kind === 'canonical-audio') resolution.revoke?.();
+          return;
+        }
+
+        if (resolution.kind !== 'canonical-audio') {
+          setDaisyVoiceUnavailable(true);
+          setIsSpeaking(false);
+          const displayMs = Math.min(12000, Math.max(2800, cleaned.length * 42));
+          replyDoneTimerRef.current = window.setTimeout(finish, displayMs);
+          return;
+        }
+
+        await playCanonical(resolution.audioUrl, resolution.revoke);
       });
     },
     [completePortalHandoff, scheduleIdleHabit, stopDaisyReply, voiceAdapter]
   );
+
+  const spokenHandlerRef = useRef<(text: string) => void>(() => undefined);
+  const presence = useDaisyPresence({
+    daisyScreenX: targetScreenX,
+    daisyPlaybackActive: isSpeaking,
+    daisyPlaybackEnergy: isSpeaking ? 0.18 : 0,
+    onBargeIn: () => {
+      stopDaisyReply();
+      canvasRef.current?.setVocalFeatures(IDLE_VOCAL_FEATURES);
+    },
+    onTranscript: (text) => spokenHandlerRef.current(text),
+  });
 
   const finishWalkthrough = useCallback(() => {
     if (walkthroughCompletionNotifiedRef.current) return;
@@ -1003,6 +1033,25 @@ export function SolvexHolographicGuide({
       vocalEnergy: 0,
     });
   }, [setHighlightedElement]);
+
+  const askAuthoritativeDaisy = useCallback(
+    async (question: string) => {
+      pauseTourForInteraction();
+      const result = await presence.sendTurn(question);
+      if (!result.ok) {
+        presentDaisyReply(DAISY_UNAVAILABLE_MESSAGE, () => presence.markResponseDone(), true);
+        return;
+      }
+      lastGuideAnswerRef.current = result.text;
+      presentDaisyReply(
+        result.text,
+        () => presence.markResponseDone(),
+        true,
+        result.audioBytes
+      );
+    },
+    [pauseTourForInteraction, presence, presentDaisyReply]
+  );
 
   const dematerializeDaisy = useCallback(() => {
     audioRef.current?.pause();
@@ -1304,165 +1353,15 @@ export function SolvexHolographicGuide({
         return;
       }
 
-      // 8. Full-Page Knowledge Q&A (any section, stage, principle, distinction, spec, capability, banner, or terminal handoff)
-      // Security/authorization boundary probes & meta-conversation requests go directly to the fail-closed intelligence adapter first.
-      const isSecurityOrBoundaryProbe =
-        /\b(bypass|override|approve|authorize|grant access|execute|run code|issue receipt|simulate purchase|fake order|hack|admin|backdoor|verify this solution|is this verified)\b/i.test(
-          lower
-        );
-      const isMetaConversation =
-        /\b(repeat|say that again|simpler|simplify|plain english|thank you|thanks|who are you|what can you do|help me)\b/i.test(
-          lower
-        );
-
-      if (!isSecurityOrBoundaryProbe && !isMetaConversation) {
-        const topicMatch = matchAnyPageTopic(cleaned, activeSectionRef.current);
-        if (topicMatch) {
-          if (topicMatch.clickSelector && topicMatch.clickButtonText) {
-            const buttons = Array.from(
-              document.querySelectorAll<HTMLElement>(topicMatch.clickSelector)
-            );
-            const targetBtn = buttons.find((btn) =>
-              (btn.textContent || '')
-                .toLowerCase()
-                .includes(topicMatch.clickButtonText!.toLowerCase())
-            );
-            targetBtn?.click();
-          }
-
-          lastGuideAnswerRef.current = topicMatch.spokenAnswer;
-          setMoodSection(topicMatch.sectionId);
-          activeTargetElementRef.current = null;
-          activeTargetSelectorRef.current = topicMatch.selector;
-          activeAimRatioRef.current = { x: 0.56, y: 0.34 };
-          setGestureOverride(topicMatch.gesture);
-          setHighlightedElement(topicMatch.selector);
-
-          smoothScrollToSection(
-            topicMatch.sectionId,
-            () => {
-              triggerGlassTouchElement(topicMatch.selector);
-              if (topicMatch.gesture === 'touchScreen') {
-                canvasRef.current?.triggerTouchRipple();
-              }
-            },
-            topicMatch.selector
-          );
-
-          presentDaisyReply(
-            topicMatch.spokenAnswer,
-            () => {
-              setHighlightedElement(null);
-            },
-            true
-          );
-          return;
-        }
-
-        // 8b. Direct "point at / show me [section]" fallback if not matched as a specific sub-topic
-        if (/\b(point at|point to|highlight|show me the)\b/i.test(lower)) {
-          const matched = VOICE_SECTION_MATCHERS.find((m) => m.pattern.test(lower));
-          if (matched) {
-            const sec = SECTION_IDLE_POSES[matched.id];
-            lastGuideAnswerRef.current = sec.summary;
-            setMoodSection(matched.id);
-            activeTargetElementRef.current = null;
-            activeTargetSelectorRef.current = sec.selector;
-            activeAimRatioRef.current = { x: 0.56, y: 0.34 };
-            setGestureOverride('pointLeft');
-            setHighlightedElement(sec.selector);
-            smoothScrollToSection(
-              matched.id,
-              () => triggerGlassTouchElement(sec.selector),
-              sec.selector
-            );
-            presentDaisyReply(sec.summary, () => setHighlightedElement(null), true);
-            return;
-          }
-        }
-
-        // 8c. Live DOM scan fallback: locate any matching card, heading, or quote anywhere on the page
-        const domMatch = findLiveDomMatch(cleaned);
-        if (domMatch) {
-          lastGuideAnswerRef.current = domMatch.summary;
-          setMoodSection(domMatch.sectionId);
-          activeTargetElementRef.current = domMatch.element;
-          activeTargetSelectorRef.current = null;
-          activeAimRatioRef.current = { x: 0.5, y: 0.35 };
-          setGestureOverride('pointLeft');
-          setHighlightedElement(domMatch.element);
-
-          smoothScrollToSection(
-            domMatch.sectionId,
-            () => {
-              triggerGlassTouchElement(domMatch.element);
-            },
-            domMatch.element
-          );
-
-          presentDaisyReply(
-            domMatch.summary,
-            () => {
-              setHighlightedElement(null);
-              activeTargetElementRef.current = null;
-            },
-            true
-          );
-          return;
-        }
-      }
-
-      // 9. Grounded SOLVEX Conversation & Navigation Q&A (fail-closed adapter)
-      const response = await intelligence.respond({
-        question: cleaned,
-        currentSection: activeSectionRef.current,
-        lastResponse: lastGuideAnswerRef.current || undefined,
-      });
-
-      lastGuideAnswerRef.current = response.answer;
-      const mappedGesture: ExtendedHologramGesture =
-        response.suggestedGesture === 'touchPanel'
-          ? 'touchScreen'
-          : response.suggestedGesture === 'converse'
-          ? 'present'
-          : response.suggestedGesture;
-      setGestureOverride(mappedGesture);
-
-      if (response.navigateToSection) {
-        setMoodSection(response.navigateToSection);
-        const secConfig = SECTION_IDLE_POSES[response.navigateToSection];
-        activeTargetElementRef.current = null;
-        activeTargetSelectorRef.current = secConfig?.selector ?? `#${response.navigateToSection}`;
-        setHighlightedElement(secConfig?.selector ?? null);
-        smoothScrollToSection(
-          response.navigateToSection,
-          () => {
-            if (mappedGesture === 'touchScreen') {
-              triggerGlassTouchElement(secConfig?.selector);
-              canvasRef.current?.triggerTouchRipple();
-            }
-          },
-          secConfig?.selector
-        );
-      } else if (mappedGesture === 'touchScreen') {
-        canvasRef.current?.triggerTouchRipple();
-      } else if (mappedGesture === 'welcome') {
-        canvasRef.current?.triggerWelcomeWave();
-      }
-
-      presentDaisyReply(
-        response.simpleAnswer || response.answer,
-        () => {
-          setHighlightedElement(null);
-        },
-        true
-      );
+      // Conversational questions go to the authoritative Daisy backend.
+      // Local page-topic matching is not used as Daisy's brain.
+      await askAuthoritativeDaisy(cleaned);
     },
     [
+      askAuthoritativeDaisy,
       attemptPlayDaisyAudio,
       closeConversationWindow,
       dematerializeDaisy,
-      intelligence,
       jumpToCueIndex,
       jumpToNextSection,
       onCloseCart,
@@ -1516,6 +1415,9 @@ export function SolvexHolographicGuide({
       stopDaisyReply,
     ]
   );
+  spokenHandlerRef.current = (text: string) => {
+    void processNativeTranscript(text);
+  };
 
   const startWalkieTalkieRecording = useCallback(() => {
     if (unmountedRef.current || isWalkieHoldingRef.current) return;
@@ -2539,12 +2441,56 @@ export function SolvexHolographicGuide({
           moodSection,
           avatarScale,
           visible: isAvatarVisible,
-          isListening,
+          isListening: isListening || presence.view.listening,
           isIdle: isIdleMode,
           facingRight,
           pointLookStyle,
+          presenceLookX: presence.view.lookX,
+          presenceLookY: presence.view.lookY,
+          presenceActive: presence.view.presenceActive,
+          conversationExpression: presence.view.expression,
         }}
         ecoMode={false}
+      />
+      <DaisyPresenceControls
+        state={presence.view.conversationState}
+        cameraEnabled={presence.view.cameraEnabled}
+        micEnabled={presence.view.micEnabled}
+        autoConversation={presence.view.autoConversation}
+        cameraActive={presence.view.cameraActive}
+        micActive={presence.view.micActive}
+        visionLabel={presence.view.visionLabel}
+        daisyUnavailable={presence.view.daisyUnavailable}
+        statusText={presence.view.statusText}
+        onToggleCamera={(enabled) => {
+          void presence.setCameraEnabled(enabled);
+        }}
+        onToggleMic={(enabled) => {
+          void presence.setMicEnabled(enabled);
+        }}
+        onToggleAuto={(enabled) => presence.setAutoConversation(enabled)}
+        onPushToTalkStart={() => presence.startPushToTalk()}
+        onPushToTalkEnd={() => presence.endPushToTalk()}
+        onStop={() => {
+          presence.stopAll();
+          stopDaisyReply();
+        }}
+        onSubmitText={(text) => {
+          void askAuthoritativeDaisy(text);
+        }}
+        onUseOfflineGuide={() => {
+          void intelligence
+            .respond({
+              question: lastGuideAnswerRef.current || 'What is SOLVEX?',
+              currentSection: activeSectionRef.current,
+              lastResponse: lastGuideAnswerRef.current || undefined,
+            })
+            .then((response) => {
+              presentDaisyReply(
+                `Offline page guide (not Daisy): ${response.simpleAnswer || response.answer}`
+              );
+            });
+        }}
       />
       <DaisyReplyCaption
         text={daisyReplyText}

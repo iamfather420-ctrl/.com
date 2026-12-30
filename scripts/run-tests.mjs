@@ -6,6 +6,7 @@ import path from 'node:path';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const testsDirCandidates = [
   path.join(root, 'src/hologram/__tests__'),
+  path.join(root, 'src/hologram/presence/__tests__'),
   path.join(root, 'src/data/__tests__'),
 ];
 const outDir = path.join(root, '.tmp-tests');
