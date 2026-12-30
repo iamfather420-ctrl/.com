@@ -807,10 +807,11 @@ export function SolvexHolographicGuide({
   );
 
   const spokenHandlerRef = useRef<(text: string) => void>(() => undefined);
+  const daisyPlaybackEnergyRef = useRef(0);
   const presence = useDaisyPresence({
     daisyScreenX: targetScreenX,
     daisyPlaybackActive: isSpeaking,
-    daisyPlaybackEnergy: isSpeaking ? 0.18 : 0,
+    daisyPlaybackEnergy: () => daisyPlaybackEnergyRef.current,
     onBargeIn: () => {
       stopDaisyReply();
       canvasRef.current?.setVocalFeatures(IDLE_VOCAL_FEATURES);
@@ -1947,7 +1948,9 @@ export function SolvexHolographicGuide({
             activeAudioPartRef.current === 2
               ? walkthroughAnalyser2Ref.current
               : walkthroughAnalyser1Ref.current;
-          canvasRef.current?.setVocalFeatures(analyser?.sample() ?? IDLE_VOCAL_FEATURES);
+          const walkthroughFeatures = analyser?.sample() ?? IDLE_VOCAL_FEATURES;
+          daisyPlaybackEnergyRef.current = walkthroughFeatures.vocalEnergy;
+          canvasRef.current?.setVocalFeatures(walkthroughFeatures);
           pushedRealFormants = true;
         } else {
           currentT += dt;
@@ -1979,14 +1982,15 @@ export function SolvexHolographicGuide({
 
       const replyAudio = replyAudioRef.current;
       if (!pushedRealFormants && isAudioElementPlaying(replyAudio)) {
-        canvasRef.current?.setVocalFeatures(
-          replyAnalyserRef.current?.sample() ?? IDLE_VOCAL_FEATURES
-        );
+        const replyFeatures = replyAnalyserRef.current?.sample() ?? IDLE_VOCAL_FEATURES;
+        daisyPlaybackEnergyRef.current = replyFeatures.vocalEnergy;
+        canvasRef.current?.setVocalFeatures(replyFeatures);
         pushedRealFormants = true;
       }
 
       // Mouth stays idle whenever no Daisy audio is actually playing, including text-only replies.
       if (!pushedRealFormants) {
+        daisyPlaybackEnergyRef.current = 0;
         canvasRef.current?.setVocalFeatures(IDLE_VOCAL_FEATURES);
       }
 

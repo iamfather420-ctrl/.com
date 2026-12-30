@@ -116,6 +116,18 @@ function unavailable(text: string, reason: string): DaisyVoiceResolution {
   return { kind: 'unavailable', text, reason };
 }
 
+async function describeSpeakFailure(response: Response): Promise<string> {
+  try {
+    const payload = (await response.clone().json()) as CanonicalSpeakPayload;
+    if (typeof payload.code === 'string' && payload.code.trim()) {
+      return `Canonical Daisy voice is unavailable (HTTP ${response.status} ${payload.code}).`;
+    }
+  } catch {
+    // Empty or non-JSON error bodies still stay honest.
+  }
+  return `Canonical Daisy voice is unavailable (HTTP ${response.status}).`;
+}
+
 export function defaultDaisyVoiceSpeakUrl(
   hostname = typeof window === 'undefined' ? '' : window.location.hostname,
   isDev = Boolean(import.meta.env?.DEV)
@@ -279,6 +291,7 @@ export class ConfigurableDaisyCanonicalVoiceAdapter implements DaisyCanonicalVoi
   private readonly part1Script: string;
   private readonly fetchImpl: typeof fetch;
   private readonly preferCommittedPart1: boolean;
+  private lastSpeakFailure = 'Canonical Daisy voice is unavailable.';
 
   constructor(config: DaisyCanonicalVoiceAdapterConfig = {}) {
     this.endpointUrl = trimUrl(config.endpointUrl) ?? defaultDaisyVoiceSpeakUrl();
@@ -331,15 +344,29 @@ export class ConfigurableDaisyCanonicalVoiceAdapter implements DaisyCanonicalVoi
       cache: 'no-store',
     });
 
-    if (!response.ok) return null;
+    if (!response.ok) {
+      this.lastSpeakFailure = await describeSpeakFailure(response);
+      return null;
+    }
 
     const contentType = response.headers.get('content-type') ?? '';
-    if (!contentType.includes('application/json')) return null;
+    if (!contentType.includes('application/json')) {
+      this.lastSpeakFailure = `Canonical Daisy voice returned HTTP ${response.status} without JSON audio.`;
+      return null;
+    }
 
     try {
       const payload = (await response.json()) as CanonicalSpeakPayload;
-      return canonicalAudioFromPayload(payload);
+      const audio = canonicalAudioFromPayload(payload);
+      if (!audio) {
+        this.lastSpeakFailure =
+          typeof payload.code === 'string' && payload.code.trim()
+            ? `Canonical Daisy voice is unavailable (${payload.code}).`
+            : 'Canonical Daisy voice returned a non-canonical payload.';
+      }
+      return audio;
     } catch {
+      this.lastSpeakFailure = 'Canonical Daisy voice returned unreadable audio.';
       return null;
     }
   }
@@ -394,7 +421,7 @@ export class ConfigurableDaisyCanonicalVoiceAdapter implements DaisyCanonicalVoi
       if (!wav) {
         return unavailable(
           cleaned,
-          'Canonical Daisy voice is unavailable. Browser speech synthesis is not used.'
+          `${this.lastSpeakFailure} Browser speech synthesis is not used.`
         );
       }
       const created = blobUrlFromWav(wav);

@@ -104,6 +104,19 @@ async function runTests() {
   assert.equal(failed.kind, 'unavailable');
   if (failed.kind === 'unavailable') {
     assert.match(failed.reason, /speech synthesis is not used/i);
+    assert.match(failed.reason, /HTTP 503/);
+    assert.match(failed.reason, /DAISY_CANONICAL_VOICE_UNAVAILABLE/);
+  }
+
+  const badGatewayAdapter = createDaisyCanonicalVoiceAdapter({
+    preferCommittedPart1: false,
+    fetchImpl: (async () => new Response('', { status: 502 })) as typeof fetch,
+  });
+  const badGateway = await badGatewayAdapter.resolveUtterance('Still show text');
+  assert.equal(badGateway.kind, 'unavailable');
+  if (badGateway.kind === 'unavailable') {
+    assert.match(badGateway.reason, /HTTP 502/);
+    assert.match(badGateway.reason, /speech synthesis is not used/i);
   }
   const failedSources = await unavailableAdapter.resolveWalkthroughSources();
   assert.equal(failedSources.part1Unavailable, true);

@@ -11,6 +11,7 @@ export * from './speechIntentFusion';
 export * from './hologramBehavior';
 export * from './privacyController';
 export * from './speechRecognition';
+export * from './listenCapture';
 export * from './daisySessionAdapter';
 export * from './diagnostics';
 export * from './selectVisionProvider';

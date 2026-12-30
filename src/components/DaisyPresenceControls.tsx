@@ -63,8 +63,23 @@ export function DaisyPresenceControls({
         onClick={() => setOpen((value) => !value)}
       >
         DAISY PRESENCE · {state}
-        {cameraActive || micActive ? ' · SENSORS ON' : ''}
       </button>
+      <div className="mb-2 flex flex-wrap gap-2 text-[11px]" aria-live="polite">
+        <span
+          className={`rounded-full px-2 py-0.5 ${
+            cameraActive ? 'bg-emerald-500/20 text-emerald-200' : 'bg-white/5 text-slate-400'
+          }`}
+        >
+          Camera {cameraActive ? 'active' : cameraEnabled ? 'starting' : 'off'}
+        </span>
+        <span
+          className={`rounded-full px-2 py-0.5 ${
+            micActive ? 'bg-emerald-500/20 text-emerald-200' : 'bg-white/5 text-slate-400'
+          }`}
+        >
+          Mic {micActive ? 'active' : micEnabled ? 'starting' : 'off'}
+        </span>
+      </div>
       <form className="mb-2 flex gap-2 rounded-xl border border-white/15 bg-[#050608]/92 p-2 shadow-lg shadow-black/40" onSubmit={submit}>
         <input
           value={draft}
