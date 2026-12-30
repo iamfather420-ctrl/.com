@@ -266,3 +266,164 @@ export async function submitNonprofitApplication(
     };
   }
 }
+
+export const NONPROFIT_RECEIPT_STORAGE_KEY = 'solvex.nonprofit.applicationReceipt';
+export const NONPROFIT_STATUS_POLL_INITIAL_MS = 2000;
+export const NONPROFIT_STATUS_POLL_MAX_MS = 30000;
+
+export type NonprofitReviewStatus = 'SUBMITTED' | 'APPROVED' | 'REJECTED';
+
+export interface NonprofitApplicationReceipt {
+  applicationId: string;
+  statusToken: string;
+}
+
+export type NonprofitStatusResult =
+  | {
+      ok: true;
+      applicationId: string;
+      status: NonprofitReviewStatus;
+      reviewReason: string | null;
+    }
+  | {
+      ok: false;
+      message: string;
+    };
+
+export function nextNonprofitStatusPollDelayMs(attempt: number): number {
+  const safeAttempt = Number.isFinite(attempt) ? Math.max(0, Math.floor(attempt)) : 0;
+  return Math.min(
+    NONPROFIT_STATUS_POLL_MAX_MS,
+    NONPROFIT_STATUS_POLL_INITIAL_MS * 2 ** safeAttempt
+  );
+}
+
+export function isTerminalNonprofitStatus(status: string): boolean {
+  return status === 'APPROVED' || status === 'REJECTED';
+}
+
+export function buildNonprofitStatusUrl(
+  endpoint: string,
+  applicationId: string,
+  statusToken: string
+): string {
+  const root = endpoint.replace(/\/$/, '');
+  const params = new URLSearchParams({ statusToken });
+  return `${root}/${encodeURIComponent(applicationId)}/status?${params.toString()}`;
+}
+
+function isReviewStatus(value: unknown): value is NonprofitReviewStatus {
+  return value === 'SUBMITTED' || value === 'APPROVED' || value === 'REJECTED';
+}
+
+export async function fetchNonprofitApplicationStatus(
+  receipt: NonprofitApplicationReceipt,
+  endpoint = NONPROFIT_APPLICATION_ENDPOINT,
+  fetchImpl: typeof fetch = fetch
+): Promise<NonprofitStatusResult> {
+  try {
+    const response = await fetchImpl(
+      buildNonprofitStatusUrl(endpoint, receipt.applicationId, receipt.statusToken),
+      {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+      }
+    );
+    const payload = (await response.json().catch(() => null)) as
+      | {
+          applicationId?: unknown;
+          status?: unknown;
+          reviewReason?: unknown;
+          state?: unknown;
+        }
+      | null;
+
+    if (
+      response.ok &&
+      typeof payload?.applicationId === 'string' &&
+      payload.applicationId.length > 0 &&
+      isReviewStatus(payload.status)
+    ) {
+      return {
+        ok: true,
+        applicationId: payload.applicationId,
+        status: payload.status,
+        reviewReason:
+          payload.status === 'REJECTED' && typeof payload.reviewReason === 'string'
+            ? payload.reviewReason
+            : null,
+      };
+    }
+
+    const state = typeof payload?.state === 'string' ? payload.state : `HTTP_${response.status}`;
+    return {
+      ok: false,
+      message: `The application status could not be read (${state}).`,
+    };
+  } catch {
+    return {
+      ok: false,
+      message: 'The application status service could not be reached.',
+    };
+  }
+}
+
+function canUseStorage(storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null): storage is Pick<
+  Storage,
+  'getItem' | 'setItem' | 'removeItem'
+> {
+  return Boolean(storage);
+}
+
+export function saveNonprofitApplicationReceipt(
+  receipt: NonprofitApplicationReceipt,
+  storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null = typeof localStorage === 'undefined'
+    ? null
+    : localStorage
+): void {
+  if (!canUseStorage(storage)) return;
+  storage.setItem(
+    NONPROFIT_RECEIPT_STORAGE_KEY,
+    JSON.stringify({
+      applicationId: receipt.applicationId,
+      statusToken: receipt.statusToken,
+    })
+  );
+}
+
+export function loadNonprofitApplicationReceipt(
+  storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null = typeof localStorage === 'undefined'
+    ? null
+    : localStorage
+): NonprofitApplicationReceipt | null {
+  if (!canUseStorage(storage)) return null;
+  try {
+    const raw = storage.getItem(NONPROFIT_RECEIPT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<NonprofitApplicationReceipt>;
+    if (
+      typeof parsed.applicationId === 'string' &&
+      parsed.applicationId.length > 0 &&
+      typeof parsed.statusToken === 'string' &&
+      parsed.statusToken.length > 0
+    ) {
+      return {
+        applicationId: parsed.applicationId,
+        statusToken: parsed.statusToken,
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function clearNonprofitApplicationReceipt(
+  storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null = typeof localStorage === 'undefined'
+    ? null
+    : localStorage
+): void {
+  if (!canUseStorage(storage)) return;
+  storage.removeItem(NONPROFIT_RECEIPT_STORAGE_KEY);
+}

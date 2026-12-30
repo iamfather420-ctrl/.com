@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import {
   DEFAULT_NONPROFIT_APPLICATION_ENDPOINT,
+  NONPROFIT_RECEIPT_STORAGE_KEY,
   buildNonprofitApplicationPayload,
+  buildNonprofitStatusUrl,
+  fetchNonprofitApplicationStatus,
+  loadNonprofitApplicationReceipt,
+  nextNonprofitStatusPollDelayMs,
   probeNonprofitApplicationEndpoint,
   resolveNonprofitApplicationEndpoint,
+  saveNonprofitApplicationReceipt,
   submitNonprofitApplication,
   validateNonprofitApplication,
   type NonprofitApplicationFields,
@@ -123,6 +131,108 @@ async function runTests() {
     (async () => new Response('missing', { status: 404 })) as typeof fetch
   );
   assert.equal(missingRoute, 'not_open');
+
+  assert.equal(nextNonprofitStatusPollDelayMs(0), 2000);
+  assert.equal(nextNonprofitStatusPollDelayMs(1), 4000);
+  assert.equal(nextNonprofitStatusPollDelayMs(2), 8000);
+  assert.equal(nextNonprofitStatusPollDelayMs(3), 16000);
+  assert.equal(nextNonprofitStatusPollDelayMs(4), 30000);
+  assert.equal(nextNonprofitStatusPollDelayMs(8), 30000);
+
+  const statusUrl = buildNonprofitStatusUrl(
+    DEFAULT_NONPROFIT_APPLICATION_ENDPOINT,
+    'app-123',
+    'secret-token'
+  );
+  assert.equal(
+    statusUrl,
+    'https://solvex-kinetic-120-clone.onrender.com/public/nonprofit-applications/app-123/status?statusToken=secret-token'
+  );
+  assert.equal(
+    buildNonprofitStatusUrl('/nonprofit-applications', 'app-123', 'secret-token'),
+    '/nonprofit-applications/app-123/status?statusToken=secret-token'
+  );
+
+  let statusRequest = '';
+  const liveStatus = await fetchNonprofitApplicationStatus(
+    { applicationId: 'app-123', statusToken: 'secret-token' },
+    DEFAULT_NONPROFIT_APPLICATION_ENDPOINT,
+    (async (input) => {
+      statusRequest = String(input);
+      return new Response(
+        JSON.stringify({
+          applicationId: 'app-123',
+          status: 'SUBMITTED',
+          reviewReason: null,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }) as typeof fetch
+  );
+  assert.equal(statusRequest.includes('statusToken=secret-token'), true);
+  assert.equal(liveStatus.ok, true);
+  if (liveStatus.ok) {
+    assert.equal(liveStatus.status, 'SUBMITTED');
+    assert.equal(liveStatus.applicationId, 'app-123');
+  }
+
+  const rejectedStatus = await fetchNonprofitApplicationStatus(
+    { applicationId: 'app-123', statusToken: 'secret-token' },
+    DEFAULT_NONPROFIT_APPLICATION_ENDPOINT,
+    (async () =>
+      new Response(
+        JSON.stringify({
+          applicationId: 'app-123',
+          status: 'REJECTED',
+          reviewReason: 'Registration could not be confirmed.',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )) as typeof fetch
+  );
+  assert.equal(rejectedStatus.ok, true);
+  if (rejectedStatus.ok) {
+    assert.equal(rejectedStatus.status, 'REJECTED');
+    assert.equal(rejectedStatus.reviewReason, 'Registration could not be confirmed.');
+  }
+
+  const memory = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => memory.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      memory.set(key, value);
+    },
+    removeItem: (key: string) => {
+      memory.delete(key);
+    },
+  };
+  saveNonprofitApplicationReceipt(
+    { applicationId: 'app-123', statusToken: 'secret-token' },
+    storage
+  );
+  assert.equal(memory.has(NONPROFIT_RECEIPT_STORAGE_KEY), true);
+  assert.deepEqual(loadNonprofitApplicationReceipt(storage), {
+    applicationId: 'app-123',
+    statusToken: 'secret-token',
+  });
+
+  const section = readFileSync(
+    path.resolve('src/components/NonprofitApplicationSection.tsx'),
+    'utf8'
+  );
+  assert.equal(section.includes('{receipt.statusToken}'), false);
+  assert.equal(section.includes('{result.statusToken}'), false);
+  assert.equal(/Receipt:.*statusToken/.test(section), false);
+  assert.equal(section.includes('window.location'), false);
+  assert.equal(section.includes('console.log'), false);
+  assert.match(section, /fetchNonprofitApplicationStatus/);
+  assert.match(section, /loadNonprofitApplicationReceipt/);
+  assert.match(section, /nextNonprofitStatusPollDelayMs/);
+
+  const viteConfig = readFileSync(path.resolve('vite.config.ts'), 'utf8');
+  assert.match(
+    viteConfig,
+    /proxyPath\.replace\(\/\^\\\/nonprofit-applications\/, '\/public\/nonprofit-applications'\)/
+  );
 
   console.log('ALL NONPROFIT APPLICATION TESTS PASSED');
 }

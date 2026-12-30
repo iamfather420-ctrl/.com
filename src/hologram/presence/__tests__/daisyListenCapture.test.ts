@@ -91,6 +91,10 @@ async function runTests() {
   const collapsedIndicators = controls.split('{open ?')[0] ?? '';
   assert.match(collapsedIndicators, /Camera \{cameraActive \? 'active'/);
   assert.match(collapsedIndicators, /Mic \{micActive \? 'active'/);
+  assert.match(controls, /items-end gap-2/);
+  assert.match(controls, /left-\[min\(46rem,calc\(100vw-21\.5rem\)\)\]/);
+  assert.match(controls, /max-h-\[min\(16rem,calc\(100vh-12rem\)\)\]/);
+  assert.match(controls, /overflow-y-auto/);
 
   const guide = readFileSync(path.resolve('src/components/SolvexHolographicGuide.tsx'), 'utf8');
   assert.match(guide, /daisyPlaybackEnergy: \(\) => daisyPlaybackEnergyRef\.current/);
