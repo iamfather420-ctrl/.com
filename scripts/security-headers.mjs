@@ -11,7 +11,7 @@ export const PUBLIC_SITE_HEADERS = {
     "form-action 'self'",
     "frame-ancestors 'none'",
     "object-src 'none'",
-    "script-src 'self' 'sha256-d38RuNHyfMxBVOvwC+JHsuF4HE5rPqwjIk4wb1999pc='",
+    "script-src 'self' 'wasm-unsafe-eval' https://solvex-kinetic-120-clone.onrender.com 'sha256-d38RuNHyfMxBVOvwC+JHsuF4HE5rPqwjIk4wb1999pc='",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com",
     "img-src 'self' data: blob: https:",
