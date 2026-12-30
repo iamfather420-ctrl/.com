@@ -108,6 +108,10 @@ export interface HologramSceneState {
   isIdle?: boolean;      // true when paused/finished for subtle lifelike idle habits
   facingRight?: boolean; // true when standing left and pointing right so laser never points behind her
   pointLookStyle?: 'headTurn' | 'sidewaysLook'; // head-only gaze turn vs sideways body turn while pointing
+  presenceLookX?: number; // -1..1 partner look target from presence awareness
+  presenceLookY?: number;
+  presenceActive?: boolean;
+  conversationExpression?: 'idle' | 'presence' | 'attention' | 'listening' | 'thinking' | 'speaking' | 'handoff';
 }
 
 export interface HologramSceneCallbacks {
@@ -716,6 +720,10 @@ export class HologramHumanScene {
     visible: true,
     isListening: false,
     isIdle: false,
+    presenceLookX: 0,
+    presenceLookY: 0,
+    presenceActive: false,
+    conversationExpression: 'idle',
   };
 
   // High-frequency live vocal lip-sync features updated directly without React re-renders!
@@ -1490,7 +1498,8 @@ export class HologramHumanScene {
       5.5,
       dt
     );
-    const listenGlow = this.smoothListenGlow;
+    const thinkingGlow = this.state.conversationExpression === 'thinking' ? 0.18 : 0;
+    const listenGlow = this.smoothListenGlow + thinkingGlow;
     const wavePulse = this.waveRemaining > 0 ? Math.sin((this.waveRemaining / 1.65) * Math.PI) : 0;
     if (this.waveRemaining > 0) {
       this.waveRemaining = Math.max(0, this.waveRemaining - dt);
@@ -1586,7 +1595,11 @@ export class HologramHumanScene {
       this.blinkTimer -= dt;
       if (this.blinkTimer <= 0) {
         this.blinkAmount = 1;
-        this.blinkTimer = 2.6 + (Math.sin(t * 1.9) + 1) * 1.3;
+        const listenBlink =
+        this.state.conversationExpression === 'listening' || this.state.isListening
+          ? 2.1
+          : 2.6;
+      this.blinkTimer = listenBlink + (Math.sin(t * 1.9) + 1) * 1.3;
       }
       this.blinkAmount = Math.max(0, this.blinkAmount - dt * 8.0);
       this.holoMaterial.uniforms.uBlink.value = Math.sin(this.blinkAmount * Math.PI);
@@ -1892,13 +1905,16 @@ export class HologramHumanScene {
       } else if (this.waveRemaining > 0) {
         desiredLookX = 0.0;
         desiredLookY = 0.06;
+      } else if (this.state.presenceActive) {
+        desiredLookX = THREE.MathUtils.clamp(this.state.presenceLookX ?? 0, -0.55, 0.55);
+        desiredLookY = THREE.MathUtils.clamp(this.state.presenceLookY ?? 0, -0.35, 0.35);
       } else {
         desiredLookX = THREE.MathUtils.clamp((pointerUvX - headUvX) * 0.45, -0.35, 0.35);
         desiredLookY = THREE.MathUtils.clamp((pointerUvY - headUvY) * 0.3, -0.25, 0.25);
       }
     }
 
-    const lookDamp = this.tapLookRemaining > 0 ? 7.5 : 4.5;
+    const lookDamp = this.tapLookRemaining > 0 ? 7.5 : this.state.presenceActive ? 3.2 : 4.5;
     this.smoothLookX = THREE.MathUtils.damp(this.smoothLookX, desiredLookX, lookDamp, dt);
     this.smoothLookY = THREE.MathUtils.damp(this.smoothLookY, desiredLookY, lookDamp, dt);
     this.holoMaterial.uniforms.uLookX.value = this.smoothLookX * this.facingSign;

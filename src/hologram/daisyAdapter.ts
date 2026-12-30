@@ -188,10 +188,10 @@ function detectNavigationTarget(question: string): WalkthroughSectionId | undefi
  */
 export class LocalSolvexGuideProvider implements HologramIntelligenceProvider {
   public readonly id = 'local-solvex-guide';
-  public readonly name = 'SOLVEX Public Introduction Guide';
+  public readonly name = 'Offline page guide (not Daisy)';
   public readonly isDaisyConnected = false;
   public readonly statusSummary =
-    'Public-page SOLVEX guide active · full Daisy topology and live terminal context not connected';
+    'Offline page guide (not Daisy). This local helper is not Daisy’s intelligence and is never presented as Daisy.';
 
   public async respond(request: DaisyQueryRequest): Promise<DaisyQueryResponse> {
     const q = request.question.trim();
@@ -443,7 +443,7 @@ export class DaisyHaminjaAdapter implements HologramIntelligenceProvider {
   public get statusSummary(): string {
     return this.isDaisyConnected
       ? 'Daisy Haminja adapter connected via custom handler'
-      : 'Daisy Haminja not connected — using local verified SOLVEX guide';
+      : 'Daisy Haminja not connected — offline page guide only, not Daisy';
   }
 
   public async respond(request: DaisyQueryRequest): Promise<DaisyQueryResponse> {
