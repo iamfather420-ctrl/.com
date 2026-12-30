@@ -76,7 +76,7 @@ export function MarketplaceSection({ products, catalogStatus = 'ready', cartCoun
               return <article key={product.id} className="flex flex-col justify-between overflow-hidden rounded-xl border border-white/10 bg-[#0B1018] hover:border-cyan-500/40">
                 <div>
                   <div className="relative aspect-[4/3] w-full overflow-hidden border-b border-white/10 bg-[#06090F]">
-                    {product.imageUrl ? <img src={product.imageUrl} alt={product.name} referrerPolicy="no-referrer" className="h-full w-full object-cover" /> : <div className="flex h-full w-full items-center justify-center bg-[radial-gradient(circle_at_center,rgba(37,99,235,0.16),transparent_70%)] px-6 text-center"><span className="font-display text-sm font-semibold tracking-wider text-slate-300">{product.name}</span></div>}
+                    {product.imageUrl ? <img src={product.imageUrl} alt={product.name} referrerPolicy="no-referrer" loading="lazy" decoding="async" className="h-full w-full object-cover" /> : <div className="flex h-full w-full items-center justify-center bg-[radial-gradient(circle_at_center,rgba(37,99,235,0.16),transparent_70%)] px-6 text-center"><span className="font-display text-sm font-semibold tracking-wider text-slate-300">{product.name}</span></div>}
                   </div>
                   <div className="p-6">
                     <div className="flex items-center gap-2 text-xs text-slate-400"><span>{product.category}</span><span>·</span><span className={purchasable ? 'text-cyan-400' : 'text-slate-500'}>{purchasable ? 'Available' : 'Not released'}</span></div>

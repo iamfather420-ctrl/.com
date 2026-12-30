@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 
-const TUNNEL_BG_ONE = '/assets/aistudio/1797000355799_7c508397.jpg';
-const TUNNEL_BG_TWO = '/assets/aistudio/1797000326085_826b8760.jpg';
+const TUNNEL_BG_ONE = '/assets/aistudio/tunnel-outer.webp';
+const TUNNEL_BG_TWO = '/assets/aistudio/tunnel-inner.webp';
 
 const LAYER_CONFIGS = [
   { id: 'outer-base', src: TUNNEL_BG_ONE, alt: 'Metallic diamond tunnel outer depth layer', phaseOffset: 0.0, isSecondary: false },
@@ -109,6 +109,8 @@ export function OpticalTunnelBackground() {
           src={TUNNEL_BG_ONE}
           alt=""
           referrerPolicy="no-referrer"
+          decoding="async"
+          fetchPriority="high"
           className="h-full w-full object-cover object-center opacity-70"
         />
       </div>
@@ -136,6 +138,8 @@ export function OpticalTunnelBackground() {
             src={layer.src}
             alt=""
             referrerPolicy="no-referrer"
+            loading="eager"
+            decoding="async"
             className="h-full w-full object-cover object-center"
           />
         </div>
