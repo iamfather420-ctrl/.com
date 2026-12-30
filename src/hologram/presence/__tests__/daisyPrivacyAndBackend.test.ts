@@ -176,6 +176,9 @@ async function runTests() {
   assert.match(guide, /Offline page guide \(not Daisy\)/);
   assert.match(guide, /voiceAdapter\.resolveUtterance/);
   assert.equal(guide.includes('speechSynthesis.speak'), false);
+  const controls = readFileSync(path.resolve('src/components/DaisyPresenceControls.tsx'), 'utf8');
+  assert.match(controls, /Camera \{cameraActive \? 'active'/);
+  assert.match(controls, /Mic \{micActive \? 'active'/);
   assert.match(adapterSource, /voiceId !== 'F4'/);
 
   console.log('ALL SIMULATED DAISY PRIVACY AND BACKEND TESTS PASSED');

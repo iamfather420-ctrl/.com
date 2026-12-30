@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DaisyPresenceRuntime } from './presenceRuntime';
 import { DaisyPrivacyController } from './privacyController';
 import { DaisySpeechRecognizer } from './speechRecognition';
+import { DaisyListenCapture } from './listenCapture';
 import {
   createDaisySessionAdapter,
   readDaisyBackendOriginFromEnv,
@@ -33,12 +34,13 @@ export interface DaisyPresenceViewState {
 export function useDaisyPresence(options: {
   daisyScreenX: number;
   daisyPlaybackActive: boolean;
-  daisyPlaybackEnergy: number;
+  daisyPlaybackEnergy: number | (() => number);
   onBargeIn: () => void;
   onTranscript: (text: string) => void;
 }) {
   const privacy = useMemo(() => new DaisyPrivacyController(), []);
   const recognizer = useMemo(() => new DaisySpeechRecognizer(), []);
+  const listenCapture = useMemo(() => new DaisyListenCapture(recognizer), [recognizer]);
   const session = useMemo(
     () =>
       createDaisySessionAdapter({
@@ -61,7 +63,10 @@ export function useDaisyPresence(options: {
   optionsRef.current = options;
   playbackRef.current = {
     active: options.daisyPlaybackActive,
-    energy: options.daisyPlaybackEnergy,
+    energy:
+      typeof options.daisyPlaybackEnergy === 'function'
+        ? options.daisyPlaybackEnergy()
+        : options.daisyPlaybackEnergy,
   };
 
   const [view, setView] = useState<DaisyPresenceViewState>({
@@ -87,7 +92,7 @@ export function useDaisyPresence(options: {
   }, []);
 
   const stopSensors = useCallback(() => {
-    recognizer.abort();
+    listenCapture.abort();
     privacy.stopAll();
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
@@ -95,7 +100,7 @@ export function useDaisyPresence(options: {
     void audioContextRef.current?.close();
     audioContextRef.current = null;
     runtimeRef.current?.stop();
-  }, [privacy, recognizer]);
+  }, [listenCapture, privacy]);
 
   const attachCapture = useCallback(async () => {
     const snap = privacy.snapshot();
@@ -199,19 +204,18 @@ export function useDaisyPresence(options: {
     if (!privacy.snapshot().micEnabled) {
       void setMicEnabled(true);
     }
-    recognizer.start((text) => options.onTranscript(text));
+    listenCapture.sync(true, (text) => options.onTranscript(text));
     runtimeRef.current?.machine.dispatch({
       type: 'PUSH_TO_TALK',
       nowMs: performance.now(),
     });
-  }, [options, privacy, recognizer, session, setMicEnabled]);
+  }, [listenCapture, options, privacy, session, setMicEnabled]);
 
   const endPushToTalk = useCallback(() => {
     if (!pushToTalkRef.current) return;
     pushToTalkRef.current = false;
-    const text = recognizer.stop();
-    if (text) options.onTranscript(text);
-  }, [options, recognizer]);
+    listenCapture.finish((text) => options.onTranscript(text));
+  }, [listenCapture, options]);
 
   const sendTurn = useCallback(
     async (text: string): Promise<DaisyTurnResult> => {
@@ -305,11 +309,13 @@ export function useDaisyPresence(options: {
         if (privacySnap.micActive && analyserRef.current && audioContextRef.current) {
           const samples = new Float32Array(analyserRef.current.fftSize);
           analyserRef.current.getFloatTimeDomainData(samples);
+          const energyOption = optionsRef.current.daisyPlaybackEnergy;
           audio = {
             samples,
             sampleRate: audioContextRef.current.sampleRate,
-            daisyPlaybackActive: playbackRef.current.active,
-            daisyPlaybackEnergy: playbackRef.current.energy,
+            daisyPlaybackActive: optionsRef.current.daisyPlaybackActive,
+            daisyPlaybackEnergy:
+              typeof energyOption === 'function' ? energyOption() : energyOption,
           };
         }
         const result = await runtime.tick({
@@ -325,12 +331,13 @@ export function useDaisyPresence(options: {
           session.interrupt();
           optionsRef.current.onBargeIn();
         }
-        if (
+        const shouldListen =
           result.state === 'LISTENING' &&
-          privacySnap.autoConversation &&
-          !pushToTalkRef.current
-        ) {
-          recognizer.start((text) => optionsRef.current.onTranscript(text));
+          (privacySnap.autoConversation || pushToTalkRef.current);
+        if (result.endpoint && listenCapture.listening && !pushToTalkRef.current) {
+          listenCapture.finish((text) => optionsRef.current.onTranscript(text));
+        } else {
+          listenCapture.sync(shouldListen, (text) => optionsRef.current.onTranscript(text));
         }
         lookRef.current = {
           x: smoothToward(lookRef.current.x, result.hologram.lookX, dt, 0.28),
@@ -383,7 +390,7 @@ export function useDaisyPresence(options: {
       stopSensors();
       session.disconnect();
     };
-  }, [privacy, publish, recognizer, session, stopSensors]);
+  }, [listenCapture, privacy, publish, session, stopSensors]);
 
   return {
     view,

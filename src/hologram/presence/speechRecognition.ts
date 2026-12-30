@@ -35,6 +35,8 @@ export function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor 
 export class DaisySpeechRecognizer {
   private recognition: SpeechRecognitionLike | null = null;
   private transcript = '';
+  private delivered = false;
+  private onFinal: ((text: string) => void) | null = null;
   private readonly Recognition: SpeechRecognitionConstructor | undefined;
 
   constructor(Recognition: SpeechRecognitionConstructor | undefined = getSpeechRecognitionConstructor()) {
@@ -45,10 +47,16 @@ export class DaisySpeechRecognizer {
     return Boolean(this.Recognition);
   }
 
+  public get isActive(): boolean {
+    return this.recognition !== null;
+  }
+
   public start(onFinal?: (text: string) => void): boolean {
     if (!this.Recognition) return false;
-    this.stop();
+    this.stop({ deliver: false });
     this.transcript = '';
+    this.delivered = false;
+    this.onFinal = onFinal ?? null;
     try {
       const recognition = new this.Recognition();
       recognition.lang = 'en-US';
@@ -68,9 +76,8 @@ export class DaisySpeechRecognizer {
         this.recognition = null;
       };
       recognition.onend = () => {
-        const text = this.transcript.trim();
         this.recognition = null;
-        if (text) onFinal?.(text);
+        this.deliverFinal();
       };
       this.recognition = recognition;
       recognition.start();
@@ -81,7 +88,7 @@ export class DaisySpeechRecognizer {
     }
   }
 
-  public stop(): string {
+  public stop(options: { deliver?: boolean } = {}): string {
     const recognition = this.recognition;
     if (recognition) {
       try {
@@ -95,7 +102,11 @@ export class DaisySpeechRecognizer {
       }
     }
     this.recognition = null;
-    return this.transcript.trim();
+    const text = this.transcript.trim();
+    if (options.deliver !== false) {
+      this.deliverFinal();
+    }
+    return text;
   }
 
   public abort(): void {
@@ -106,5 +117,16 @@ export class DaisySpeechRecognizer {
     }
     this.recognition = null;
     this.transcript = '';
+    this.delivered = true;
+    this.onFinal = null;
+  }
+
+  private deliverFinal(): void {
+    if (this.delivered) return;
+    this.delivered = true;
+    const text = this.transcript.trim();
+    const callback = this.onFinal;
+    this.onFinal = null;
+    if (text) callback?.(text);
   }
 }
