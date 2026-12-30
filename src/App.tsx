@@ -12,14 +12,8 @@ import { ProductDetailModal } from './components/ProductDetailModal';
 import { CartDrawer } from './components/CartDrawer';
 import { ContactSection } from './components/ContactSection';
 import { Footer } from './components/Footer';
-import { LegalDocumentType, LegalModal } from './components/LegalModal';
+import { LegalDocumentId, LegalDocumentType, LegalModal } from './components/LegalModal';
 import type { WalkthroughSectionId } from './hologram/daisyAdapter';
-
-const SolvexHolographicGuide = lazy(() =>
-  import('./components/SolvexHolographicGuide').then((module) => ({
-    default: module.SolvexHolographicGuide,
-  }))
-);
 import { CAPABILITIES } from './data/solvexContent';
 import {
   CartItem,
@@ -27,9 +21,35 @@ import {
   isProductPurchasable,
 } from './data/catalog';
 import { parseAuthoritativePublishedCatalog } from './data/catalogValidation';
+import {
+  describeCheckoutReadiness,
+  paymentsStateFromCatalog,
+  paymentsStateFromHealth,
+  type PaymentsState,
+} from './data/checkoutState';
+
+const SolvexHolographicGuide = lazy(() =>
+  import('./components/SolvexHolographicGuide').then((module) => ({
+    default: module.SolvexHolographicGuide,
+  }))
+);
 
 const BANNER_URL =
   '/assets/aistudio/daisy-banner.webp';
+
+async function readBackendPaymentsState(catalogEndpoint: string): Promise<PaymentsState> {
+  try {
+    const healthUrl = new URL('/healthz', catalogEndpoint).toString();
+    const response = await fetch(healthUrl, {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    });
+    if (!response.ok) return 'unknown';
+    return paymentsStateFromHealth(await response.json());
+  } catch {
+    return 'unknown';
+  }
+}
 
 const SECTION_IDS = [
   'home',
@@ -50,10 +70,23 @@ export default function App() {
   const [selectedProduct, setSelectedProduct] =
     useState<MarketplaceProduct | null>(null);
   const [legalDoc, setLegalDoc] = useState<LegalDocumentType>(null);
+
+  useEffect(() => {
+    const syncLegalHash = () => {
+      const hash = window.location.hash.replace('#', '');
+      if (hash === 'privacy' || hash === 'terms' || hash === 'refund' || hash === 'license') {
+        setLegalDoc(hash as LegalDocumentId);
+      }
+    };
+    syncLegalHash();
+    window.addEventListener('hashchange', syncLegalHash);
+    return () => window.removeEventListener('hashchange', syncLegalHash);
+  }, []);
   const [isPortalTransitioning, setIsPortalTransitioning] = useState(false);
   const [marketplaceProducts, setMarketplaceProducts] = useState<MarketplaceProduct[]>([]);
   const [catalogStatus, setCatalogStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const [daisyRequested, setDaisyRequested] = useState(false);
+  const [paymentsState, setPaymentsState] = useState<PaymentsState>('unknown');
 
   useEffect(() => {
     const observers: IntersectionObserver[] = [];
@@ -103,15 +136,25 @@ export default function App() {
         if (!response.ok) throw new Error(`Catalog request failed: ${response.status}`);
         const payload = await response.json();
         const safeProducts = parseAuthoritativePublishedCatalog(payload);
+        let nextPayments = paymentsStateFromCatalog(payload);
+        if (nextPayments === 'unknown') {
+          nextPayments = await readBackendPaymentsState(catalogEndpoint);
+        }
         if (!cancelled) {
           setMarketplaceProducts(safeProducts);
           setCatalogStatus('ready');
+          setPaymentsState(nextPayments);
         }
       } catch (error) {
         console.error('[marketplace/catalog]', error);
+        const nextPayments = await readBackendPaymentsState(
+          import.meta.env?.VITE_SOLVEX_MARKETPLACE_CATALOG_URL?.trim() ||
+            'https://solvex-kinetic-120-clone.onrender.com/api/enterprise/marketplace/catalog'
+        );
         if (!cancelled) {
           setMarketplaceProducts([]);
           setCatalogStatus('unavailable');
+          setPaymentsState(nextPayments);
         }
       }
     };
@@ -459,12 +502,22 @@ export default function App() {
         onUpdateQuantity={handleUpdateQuantity}
         onRemoveItem={handleRemoveItem}
         onClearCart={handleClearCart}
+        checkout={describeCheckoutReadiness({
+          payments: paymentsState,
+          catalogReady: catalogStatus === 'ready',
+          purchasableItemCount: cartItems.filter((item) => isProductPurchasable(item.product)).length,
+        })}
       />
 
       {/* Privacy Policy & Terms of Service Modal */}
       <LegalModal
         documentType={legalDoc}
-        onClose={() => setLegalDoc(null)}
+        onClose={() => {
+          setLegalDoc(null);
+          if (['#privacy', '#terms', '#refund', '#license'].includes(window.location.hash)) {
+            history.replaceState(null, '', window.location.pathname + window.location.search);
+          }
+        }}
       />
 
       {/* Hologram, presence, and voice load only after the visitor asks for Daisy. */}

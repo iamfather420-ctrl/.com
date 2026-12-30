@@ -8,6 +8,7 @@ const testsDirCandidates = [
   path.join(root, 'src/hologram/__tests__'),
   path.join(root, 'src/hologram/presence/__tests__'),
   path.join(root, 'src/data/__tests__'),
+  path.join(root, 'src/site/__tests__'),
 ];
 const outDir = path.join(root, '.tmp-tests');
 mkdirSync(outDir, { recursive: true });
