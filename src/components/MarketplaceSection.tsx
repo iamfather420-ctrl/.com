@@ -3,13 +3,13 @@ import { ShoppingBag, ArrowUpRight } from 'lucide-react';
 import {
   MARKETPLACE_CATEGORIES,
   MarketplaceProduct,
-  ProductCategory,
   formatPrice,
   isProductPurchasable,
 } from '../data/catalog';
 
 interface MarketplaceSectionProps {
   products: readonly MarketplaceProduct[];
+  catalogStatus?: 'loading' | 'ready' | 'unavailable';
   cartCount: number;
   onOpenCart: () => void;
   onSelectProduct: (product: MarketplaceProduct) => void;
@@ -18,8 +18,14 @@ interface MarketplaceSectionProps {
 
 
 
-export function MarketplaceSection({ products, cartCount, onOpenCart, onSelectProduct, onAddToCart }: MarketplaceSectionProps) {
-  const [selectedCategory, setSelectedCategory] = useState<'All Offerings' | ProductCategory>('All Offerings');
+export function MarketplaceSection({ products, catalogStatus = 'ready', cartCount, onOpenCart, onSelectProduct, onAddToCart }: MarketplaceSectionProps) {
+  const [selectedCategory, setSelectedCategory] = useState<string>('All Offerings');
+  const categoryTabs = useMemo(() => {
+    const extras = products
+      .map((product) => product.category)
+      .filter((category) => !MARKETPLACE_CATEGORIES.includes(category));
+    return [...MARKETPLACE_CATEGORIES, ...Array.from(new Set(extras))];
+  }, [products]);
   const visibleProducts = useMemo(() => {
     const approved = products.filter((product) => product.approvedForCommercialRelease);
     return selectedCategory === 'All Offerings' ? approved : approved.filter((product) => product.category === selectedCategory);
@@ -49,7 +55,7 @@ export function MarketplaceSection({ products, cartCount, onOpenCart, onSelectPr
 
         {hasReleasedProducts && (
         <div role="tablist" aria-label="Marketplace product categories" className="mt-10 flex flex-wrap items-center gap-2 border-b border-white/10 pb-6">
-          {MARKETPLACE_CATEGORIES.map((category) => {
+          {categoryTabs.map((category) => {
             const active = selectedCategory === category;
             return <button key={category} type="button" role="tab" aria-selected={active} onClick={() => setSelectedCategory(category)} className={`min-h-[40px] rounded-md px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${active ? 'bg-blue-600 text-white' : 'border border-white/10 bg-[#0B0F17] text-slate-300 hover:border-white/25 hover:text-white'}`}>{category}</button>;
           })}
@@ -85,12 +91,22 @@ export function MarketplaceSection({ products, cartCount, onOpenCart, onSelectPr
           <div data-daisy-target="marketplace-catalog" className="mt-10 rounded-xl border border-white/10 bg-[#0B1018] p-8 sm:p-10">
             <p className="font-mono text-xs font-semibold tracking-[0.16em] text-cyan-400">MARKETPLACE STATUS</p>
             <h3 className="mt-3 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-              {hasReleasedProducts ? 'No approved products in this category.' : 'No verified products are currently listed.'}
+              {catalogStatus === 'loading'
+                ? 'Loading the published catalog.'
+                : catalogStatus === 'unavailable'
+                  ? 'The published catalog could not be loaded.'
+                  : hasReleasedProducts
+                    ? 'No approved products in this category.'
+                    : 'No verified products are currently listed.'}
             </h3>
             <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-300">
-              {hasReleasedProducts
-                ? 'Select All Offerings to view the currently approved SOLVEX products.'
-                : 'Products appear here only after successful terminal testing, independent verification, and formal approval. Unreleased candidates and unverified software remain unavailable for purchase.'}
+              {catalogStatus === 'loading'
+                ? 'The marketplace reads only the authoritative published catalog. No placeholder products are shown while that request is in progress.'
+                : catalogStatus === 'unavailable'
+                  ? 'No products are displayed because the authoritative catalog response was unavailable or failed its publication contract. Nothing is invented to fill the catalog.'
+                  : hasReleasedProducts
+                    ? 'Select All Offerings to view the currently approved SOLVEX products.'
+                    : 'Products appear here only after they are published, product-correctness verified, and priced in the authoritative catalog. Unreleased candidates and unverified software remain unavailable for purchase.'}
             </p>
             {hasReleasedProducts && (
               <button

@@ -1,6 +1,6 @@
 // Auto-extracted 25fps word-accurate lip-sync viseme tracks from Daisy's walkthrough audio
-// Part 1: Voice-matched SOLVEX overview MP3 (0.00s -> 122.68s)
-// Part 2: Continuation walkthrough WAV — Guest Profile, Business Inquiry & Partnership access (122.68s -> 203.67s)
+// Part 1: SOLVEX overview MP3 daisy_part1_matched.mp3 (0.00s -> 122.68s). Non-canonical voice; pending replacement.
+// Part 2: Canonical continuation WAV for-those-of-you-visiting-to-explore-a-ttsmaker.app_3aacebb3.wav (122.68s -> 203.67s)
 // Each byte encodes: high nibble (0..15) = jaw openness, low nibble (0..15) = lip spread/rounding
 export const DAISY_LIPSYNC_FPS = 25;
 export const DAISY_PART1_DURATION = 122.68;

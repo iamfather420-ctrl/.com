@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HologramCanvas, HologramCanvasHandle } from './HologramCanvas';
+import { DaisyReplyCaption } from './DaisyReplyCaption';
 import type { ExtendedHologramGesture } from '../hologram/HologramHuman3D';
 import {
   DAISY_LIPSYNC_DURATION,
@@ -7,6 +8,20 @@ import {
   sampleDaisyLipSync,
   sampleDaisyPart2LipSync,
 } from '../hologram/daisyLipSyncTrack';
+import {
+  IDLE_VOCAL_FEATURES,
+  attachAudioAnalyser,
+  isAudioElementPlaying,
+  type DaisyAudioAnalyserHandle,
+} from '../hologram/daisyAudioLipSync';
+import {
+  DAISY_CANONICAL_PART2_AUDIO_URL,
+  DAISY_DEFAULT_PART1_AUDIO_URL,
+  DAISY_PART1_NONCANONICAL_NOTICE,
+  createDaisyCanonicalVoiceAdapter,
+  readDaisyVoiceAdapterConfigFromEnv,
+  type DaisyWalkthroughAudioSources,
+} from '../hologram/daisyVoice';
 import type { LegalDocumentType } from './LegalModal';
 import {
   createHologramIntelligence,
@@ -15,11 +30,18 @@ import {
 } from '../hologram/daisyAdapter';
 import { findLiveDomMatch, matchAnyPageTopic } from '../hologram/pageKnowledge';
 
-// The uploaded Part 2 WAV is Daisy's canonical recorded-voice reference.
-// Part 1 is the voice-matched companion recording; keep both timed tracks intact.
-const DAISY_PART1_AUDIO_URL = '/assets/aistudio/daisy_part1_matched.mp3';
-const DAISY_PART2_AUDIO_URL =
-  '/assets/aistudio/for-those-of-you-visiting-to-explore-a-ttsmaker.app_3aacebb3.wav';
+// Play order is Part 1 then Part 2. Canonical Daisy voice is the Part 2 WAV.
+// Default Part 1 (daisy_part1_matched.mp3) is a different recording and is not canonical.
+const DEFAULT_WALKTHROUGH_SOURCES: DaisyWalkthroughAudioSources = {
+  part1Url: DAISY_DEFAULT_PART1_AUDIO_URL,
+  part1FileName: 'daisy_part1_matched.mp3',
+  part1Canonical: false,
+  part1PendingCanonicalReplacement: true,
+  part2Url: DAISY_CANONICAL_PART2_AUDIO_URL,
+  part2FileName: 'for-those-of-you-visiting-to-explore-a-ttsmaker.app_3aacebb3.wav',
+  part2Canonical: true,
+  playOrder: ['part1', 'part2'],
+};
 
 interface DaisyTimelineCue {
   time: number;
@@ -428,6 +450,20 @@ export function SolvexHolographicGuide({
     () => createHologramIntelligence(daisyConfig),
     [daisyConfig]
   );
+  const voiceAdapter = useMemo(
+    () =>
+      createDaisyCanonicalVoiceAdapter(
+        readDaisyVoiceAdapterConfigFromEnv(
+          import.meta.env as unknown as Record<string, string | undefined>
+        )
+      ),
+    []
+  );
+  const [walkthroughSources, setWalkthroughSources] =
+    useState<DaisyWalkthroughAudioSources>(DEFAULT_WALKTHROUGH_SOURCES);
+  const walkthroughSourcesRef = useRef(walkthroughSources);
+  walkthroughSourcesRef.current = walkthroughSources;
+  const part1DurationRef = useRef(DAISY_PART1_DURATION);
 
   const canvasRef = useRef<HologramCanvasHandle | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -449,6 +485,11 @@ export function SolvexHolographicGuide({
   const [isListening, setIsListening] = useState(false);
   const [isIdleMode, setIsIdleMode] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [daisyReplyText, setDaisyReplyText] = useState<string | null>(null);
+  const [daisyVoiceUnavailable, setDaisyVoiceUnavailable] = useState(false);
+  const [walkthroughVoiceNotice, setWalkthroughVoiceNotice] = useState<string | null>(
+    DAISY_PART1_NONCANONICAL_NOTICE
+  );
   const [reducedMotion] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -481,7 +522,13 @@ export function SolvexHolographicGuide({
     onWalkthroughCompleteRef.current?.();
   }, []);
   const isAudioActuallyPlayingRef = useRef(false);
-  const isSynthSpeakingRef = useRef(false);
+  const isReplyActiveRef = useRef(false);
+  const replyAudioRef = useRef<HTMLAudioElement | null>(null);
+  const replyAnalyserRef = useRef<DaisyAudioAnalyserHandle | null>(null);
+  const replyRevokeRef = useRef<(() => void) | null>(null);
+  const replyDoneTimerRef = useRef<number | null>(null);
+  const walkthroughAnalyser1Ref = useRef<DaisyAudioAnalyserHandle | null>(null);
+  const walkthroughAnalyser2Ref = useRef<DaisyAudioAnalyserHandle | null>(null);
   const isProgrammaticScrollRef = useRef(false);
   const smoothScrollRafRef = useRef<number | null>(null);
 
@@ -492,7 +539,7 @@ export function SolvexHolographicGuide({
   const lastGuideAnswerRef = useRef<string>('');
   const activeSectionRef = useRef<WalkthroughSectionId>(activeSection);
 
-  // Browser-native speech input and device-native speech output; no public-site speech backend.
+  // Browser-native speech input only. Daisy never speaks through speechSynthesis.
   const recognitionRef = useRef<DaisyBrowserSpeechRecognition | null>(null);
   const transcriptRef = useRef('');
   const isWalkieHoldingRef = useRef(false);
@@ -582,12 +629,25 @@ export function SolvexHolographicGuide({
     setIsListening(false);
   }, []);
 
-  const stopSynthSpeech = useCallback(() => {
+  const stopDaisyReply = useCallback(() => {
     speechGenRef.current += 1;
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
+    if (replyDoneTimerRef.current !== null) {
+      window.clearTimeout(replyDoneTimerRef.current);
+      replyDoneTimerRef.current = null;
     }
-    isSynthSpeakingRef.current = false;
+    const replyAudio = replyAudioRef.current;
+    if (replyAudio) {
+      replyAudio.pause();
+      replyAudio.removeAttribute('src');
+      replyAudio.load();
+    }
+    replyAnalyserRef.current?.disconnect();
+    replyAnalyserRef.current = null;
+    replyRevokeRef.current?.();
+    replyRevokeRef.current = null;
+    isReplyActiveRef.current = false;
+    setIsSpeaking(false);
+    canvasRef.current?.setVocalFeatures(IDLE_VOCAL_FEATURES);
   }, []);
 
   const scheduleIdleHabit = useCallback(() => {
@@ -603,7 +663,7 @@ export function SolvexHolographicGuide({
     idleTimerRef.current = window.setTimeout(() => {
       if (
         walkthroughStatusRef.current !== 'playing' &&
-        !isSynthSpeakingRef.current &&
+        !isReplyActiveRef.current &&
         !isListeningRef.current &&
         isAvatarVisibleRef.current
       ) {
@@ -616,14 +676,14 @@ export function SolvexHolographicGuide({
     cancelWalkieRecording();
   }, [cancelWalkieRecording]);
 
-  // Dynamic replies use the browser's installed speech voice. The recorded tour remains
-  // the canonical voice reference; browser speech APIs cannot clone a WAV across devices.
-  const speakNaturalNote = useCallback(
+  // Dynamic replies play canonical Daisy audio when the adapter can supply it.
+  // Otherwise the reply is shown as text with a visible "Voice unavailable" notice.
+  const presentDaisyReply = useCallback(
     (text: string, onDone?: () => void, _keepConversing = false) => {
       if (audioRef.current && !audioRef.current.paused) audioRef.current.pause();
       if (audioPart2Ref.current && !audioPart2Ref.current.paused) audioPart2Ref.current.pause();
       isAudioActuallyPlayingRef.current = false;
-      stopSynthSpeech();
+      stopDaisyReply();
 
       const cleaned = text
         .replace(/—/g, ', ')
@@ -636,28 +696,18 @@ export function SolvexHolographicGuide({
         return;
       }
 
-      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-        onDone?.();
-        scheduleIdleHabit();
-        return;
-      }
-
       const myGen = ++speechGenRef.current;
-      const utterance = new SpeechSynthesisUtterance(cleaned);
-      utterance.lang = 'en-US';
-      utterance.rate = 0.98;
-      utterance.pitch = 1;
-      utterance.volume = 1;
+      isReplyActiveRef.current = true;
+      setDaisyReplyText(cleaned);
+      setDaisyVoiceUnavailable(true);
+      setWalkthroughVoiceNotice(null);
+      canvasRef.current?.setVocalFeatures(IDLE_VOCAL_FEATURES);
 
       const finish = () => {
         if (myGen !== speechGenRef.current || unmountedRef.current) return;
-        isSynthSpeakingRef.current = false;
+        isReplyActiveRef.current = false;
         setIsSpeaking(false);
-        canvasRef.current?.setVocalFeatures({
-          jawOpen: 0,
-          lipWidth: 0.45,
-          vocalEnergy: 0,
-        });
+        canvasRef.current?.setVocalFeatures(IDLE_VOCAL_FEATURES);
         onDone?.();
         if (walkthroughCompletionNotifiedRef.current) completePortalHandoff();
         if (walkthroughStatusRef.current !== 'playing' && isAvatarVisibleRef.current) {
@@ -665,31 +715,49 @@ export function SolvexHolographicGuide({
         }
       };
 
-      utterance.onstart = () => {
-        if (myGen !== speechGenRef.current || unmountedRef.current) return;
-        isSynthSpeakingRef.current = true;
-        setIsSpeaking(true);
-      };
-      utterance.onboundary = (event) => {
-        if (myGen !== speechGenRef.current || unmountedRef.current) return;
-        const character = cleaned.charAt(event.charIndex);
-        const vowel = /[aeiou]/i.test(character);
-        canvasRef.current?.setVocalFeatures({
-          jawOpen: vowel ? 0.34 : 0.16,
-          lipWidth: vowel ? 0.58 : 0.42,
-          vocalEnergy: 0.42,
-        });
-      };
-      utterance.onend = finish;
-      utterance.onerror = finish;
+      void voiceAdapter.resolveUtterance(cleaned).then(async (resolution) => {
+        if (myGen !== speechGenRef.current || unmountedRef.current) {
+          if (resolution.kind === 'canonical-audio') resolution.revoke?.();
+          return;
+        }
 
-      try {
-        window.speechSynthesis.speak(utterance);
-      } catch {
-        finish();
-      }
+        if (resolution.kind !== 'canonical-audio') {
+          setDaisyVoiceUnavailable(true);
+          setIsSpeaking(false);
+          const displayMs = Math.min(12000, Math.max(2800, cleaned.length * 42));
+          replyDoneTimerRef.current = window.setTimeout(finish, displayMs);
+          return;
+        }
+
+        try {
+          const replyAudio = replyAudioRef.current ?? new Audio();
+          replyAudioRef.current = replyAudio;
+          if (/^https?:/i.test(resolution.audioUrl)) {
+            replyAudio.crossOrigin = 'anonymous';
+          }
+          replyAudio.src = resolution.audioUrl;
+          replyRevokeRef.current = resolution.revoke ?? null;
+          const analyser = attachAudioAnalyser(replyAudio);
+          replyAnalyserRef.current = analyser;
+          await analyser?.resume();
+          replyAudio.onended = finish;
+          replyAudio.onerror = () => {
+            setDaisyVoiceUnavailable(true);
+            finish();
+          };
+          await replyAudio.play();
+          if (myGen !== speechGenRef.current || unmountedRef.current) return;
+          setDaisyVoiceUnavailable(false);
+          setIsSpeaking(true);
+        } catch {
+          setDaisyVoiceUnavailable(true);
+          setIsSpeaking(false);
+          const displayMs = Math.min(12000, Math.max(2800, cleaned.length * 42));
+          replyDoneTimerRef.current = window.setTimeout(finish, displayMs);
+        }
+      });
     },
-    [scheduleIdleHabit, stopSynthSpeech]
+    [completePortalHandoff, scheduleIdleHabit, stopDaisyReply, voiceAdapter]
   );
 
   const finishWalkthrough = useCallback(() => {
@@ -700,11 +768,11 @@ export function SolvexHolographicGuide({
     setIsSpeaking(false);
     setHighlightedElement(null);
     setGestureOverride('welcome');
-    speakNaturalNote(
+    presentDaisyReply(
       "All right! You've seen the introduction. Now let's step into the SOLVEX operational terminal. I'll show you where to make a business inquiry, submit a problem, explore the guest portal, and understand the proof terminal. I'm right here if you need me.",
       completePortalHandoff
     );
-  }, [completePortalHandoff, setHighlightedElement, speakNaturalNote]);
+  }, [completePortalHandoff, setHighlightedElement, presentDaisyReply]);
 
   const smoothScrollToSection = useCallback(
     (
@@ -839,18 +907,28 @@ export function SolvexHolographicGuide({
       if (!audio1 || !audio2 || playInFlightRef.current) return;
 
       // Guarantee reply TTS & mic are closed before walkthrough playback so audio stays crystal-clear
-      stopSynthSpeech();
+      stopDaisyReply();
       closeConversationWindow();
 
+      const part1Duration = part1DurationRef.current;
       const targetGlobalT =
         typeof seekTime === 'number' && Number.isFinite(seekTime)
           ? Math.max(0, Math.min(seekTime, TOUR_DURATION_SECONDS - 0.5))
           : virtualTimeRef.current;
 
-      const usePart2 = targetGlobalT >= DAISY_PART1_DURATION;
+      const usePart2 = targetGlobalT >= part1Duration;
       const activeEl = usePart2 ? audio2 : audio1;
       const otherEl = usePart2 ? audio1 : audio2;
-      const localSeek = usePart2 ? Math.max(0, targetGlobalT - DAISY_PART1_DURATION) : targetGlobalT;
+      const localSeek = usePart2 ? Math.max(0, targetGlobalT - part1Duration) : targetGlobalT;
+      setDaisyReplyText(null);
+      setDaisyVoiceUnavailable(false);
+      setWalkthroughVoiceNotice(
+        !usePart2 && walkthroughSourcesRef.current.part1PendingCanonicalReplacement
+          ? DAISY_PART1_NONCANONICAL_NOTICE
+          : null
+      );
+      void walkthroughAnalyser1Ref.current?.resume();
+      void walkthroughAnalyser2Ref.current?.resume();
 
       if (!otherEl.paused) {
         otherEl.pause();
@@ -884,12 +962,12 @@ export function SolvexHolographicGuide({
         playInFlightRef.current = false;
       }
     },
-    [closeConversationWindow, stopSynthSpeech]
+    [closeConversationWindow, stopDaisyReply]
   );
 
   const jumpToCueIndex = useCallback(
     (targetIdx: number) => {
-      stopSynthSpeech();
+      stopDaisyReply();
       closeConversationWindow();
       userCustomXRef.current = null;
       setIsAvatarVisible(true);
@@ -904,7 +982,7 @@ export function SolvexHolographicGuide({
       applyCue(safeIdx);
       void attemptPlayDaisyAudio(nextTime);
     },
-    [applyCue, attemptPlayDaisyAudio, closeConversationWindow, stopSynthSpeech]
+    [applyCue, attemptPlayDaisyAudio, closeConversationWindow, stopDaisyReply]
   );
 
   const jumpToNextSection = useCallback(() => {
@@ -929,7 +1007,7 @@ export function SolvexHolographicGuide({
   const dematerializeDaisy = useCallback(() => {
     audioRef.current?.pause();
     audioPart2Ref.current?.pause();
-    stopSynthSpeech();
+    stopDaisyReply();
     closeConversationWindow();
     isProgrammaticScrollRef.current = false;
     setIsWalkingToSection(false);
@@ -944,7 +1022,7 @@ export function SolvexHolographicGuide({
       lipWidth: 0.45,
       vocalEnergy: 0,
     });
-  }, [closeConversationWindow, setHighlightedElement, stopSynthSpeech]);
+  }, [closeConversationWindow, setHighlightedElement, stopDaisyReply]);
 
   const rematerializeDaisy = useCallback(() => {
     setIsAvatarVisible(true);
@@ -976,7 +1054,7 @@ export function SolvexHolographicGuide({
       if (!isAvatarVisibleRef.current) {
         rematerializeDaisy();
         if (/^(come back|wake up|appear|return|show yourself|hi|hello)$/i.test(lower)) {
-          speakNaturalNote("I'm back! What would you like to explore?", undefined, true);
+          presentDaisyReply("I'm back! What would you like to explore?", undefined, true);
           return;
         }
       }
@@ -984,7 +1062,7 @@ export function SolvexHolographicGuide({
       // 1. Playback & Tour Control
       if (/\b(stop|pause|be quiet|silence|hold on|shut up|mute)\b/i.test(lower)) {
         pauseTourForInteraction();
-        stopSynthSpeech();
+        stopDaisyReply();
         setIsSpeaking(false);
         setGestureOverride('listen');
         closeConversationWindow();
@@ -993,7 +1071,7 @@ export function SolvexHolographicGuide({
       }
 
       if (/\b(resume|continue|keep going|play the tour|start talking|unpause)\b/i.test(lower)) {
-        stopSynthSpeech();
+        stopDaisyReply();
         closeConversationWindow();
         walkthroughStatusRef.current = 'playing';
         setIsIdleMode(false);
@@ -1033,7 +1111,7 @@ export function SolvexHolographicGuide({
       // 2. Dismiss / Dematerialize
       if (/\b(hide|disappear|goodbye|bye|go away|fade out|dismiss)\b/i.test(lower)) {
         pauseTourForInteraction();
-        speakNaturalNote(
+        presentDaisyReply(
           'Fading out now. Double tap anywhere or press V whenever you want me back.',
           () => {
             dematerializeDaisy();
@@ -1052,7 +1130,7 @@ export function SolvexHolographicGuide({
         setTargetScreenX(0.22);
         canvasRef.current?.setAvatarScreenX(0.22);
         setGestureOverride('welcome');
-        speakNaturalNote('Moving to the left side for you.', undefined, true);
+        presentDaisyReply('Moving to the left side for you.', undefined, true);
         return;
       }
 
@@ -1061,7 +1139,7 @@ export function SolvexHolographicGuide({
         setTargetScreenX(0.8);
         canvasRef.current?.setAvatarScreenX(0.8);
         setGestureOverride('welcome');
-        speakNaturalNote('Moving over to the right.', undefined, true);
+        presentDaisyReply('Moving over to the right.', undefined, true);
         return;
       }
 
@@ -1070,7 +1148,7 @@ export function SolvexHolographicGuide({
         setTargetScreenX(0.5);
         canvasRef.current?.setAvatarScreenX(0.5);
         setGestureOverride('present');
-        speakNaturalNote('Right in the center.', undefined, true);
+        presentDaisyReply('Right in the center.', undefined, true);
         return;
       }
 
@@ -1081,7 +1159,7 @@ export function SolvexHolographicGuide({
         canvasRef.current?.setAvatarScale(nextScale);
         setTargetDepthZ(0.46);
         setGestureOverride('welcome');
-        speakNaturalNote('Stepping closer.', undefined, true);
+        presentDaisyReply('Stepping closer.', undefined, true);
         return;
       }
 
@@ -1092,7 +1170,7 @@ export function SolvexHolographicGuide({
         canvasRef.current?.setAvatarScale(nextScale);
         setTargetDepthZ(0.12);
         setGestureOverride('listen');
-        speakNaturalNote('Stepping back a bit.', undefined, true);
+        presentDaisyReply('Stepping back a bit.', undefined, true);
         return;
       }
 
@@ -1103,7 +1181,7 @@ export function SolvexHolographicGuide({
         setAvatarScale(nextScale);
         canvasRef.current?.setAvatarScale(nextScale);
         setGestureOverride('present');
-        speakNaturalNote('Making myself bigger.', undefined, true);
+        presentDaisyReply('Making myself bigger.', undefined, true);
         return;
       }
 
@@ -1113,7 +1191,7 @@ export function SolvexHolographicGuide({
         setAvatarScale(nextScale);
         canvasRef.current?.setAvatarScale(nextScale);
         setGestureOverride('listen');
-        speakNaturalNote('Scaling down so you have more room.', undefined, true);
+        presentDaisyReply('Scaling down so you have more room.', undefined, true);
         return;
       }
 
@@ -1123,7 +1201,7 @@ export function SolvexHolographicGuide({
         canvasRef.current?.setAvatarScale(0.75);
         setTargetDepthZ(0.2);
         setGestureOverride('welcome');
-        speakNaturalNote('Back to normal size.', undefined, true);
+        presentDaisyReply('Back to normal size.', undefined, true);
         return;
       }
 
@@ -1134,34 +1212,34 @@ export function SolvexHolographicGuide({
         window.setTimeout(() => {
           canvasRef.current?.triggerTouchRipple();
         }, 320);
-        speakNaturalNote('Right here on the glass with you.', undefined, true);
+        presentDaisyReply('Right here on the glass with you.', undefined, true);
         return;
       }
 
       if (/\b(wave|say hi|say hello)\b/i.test(lower)) {
         setGestureOverride('welcome');
         canvasRef.current?.triggerWelcomeWave();
-        speakNaturalNote("Hi there! I'm Daisy, ready whenever you are.", undefined, true);
+        presentDaisyReply("Hi there! I'm Daisy, ready whenever you are.", undefined, true);
         return;
       }
 
       // 6. Page Scrolling & UI Modal/Drawer Triggers
       if (/\b(scroll down|move down|go down)\b/i.test(lower)) {
         window.scrollBy({ top: Math.round(window.innerHeight * 0.72), behavior: 'smooth' });
-        speakNaturalNote('Scrolling down.', undefined, true);
+        presentDaisyReply('Scrolling down.', undefined, true);
         return;
       }
 
       if (/\b(scroll up|move up|go up)\b/i.test(lower)) {
         window.scrollBy({ top: -Math.round(window.innerHeight * 0.72), behavior: 'smooth' });
-        speakNaturalNote('Scrolling up.', undefined, true);
+        presentDaisyReply('Scrolling up.', undefined, true);
         return;
       }
 
       if (/\b(go to the top|back to top|scroll to top)\b/i.test(lower)) {
         smoothScrollToSection('home');
         setMoodSection('home');
-        speakNaturalNote('Taking you back to the top.', undefined, true);
+        presentDaisyReply('Taking you back to the top.', undefined, true);
         return;
       }
 
@@ -1169,7 +1247,7 @@ export function SolvexHolographicGuide({
         setGestureOverride('touchScreen');
         canvasRef.current?.triggerTouchRipple();
         onOpenCart?.();
-        speakNaturalNote(
+        presentDaisyReply(
           'Opening the marketplace cart. No products are listed yet until they pass independent verification.',
           undefined,
           true
@@ -1180,7 +1258,7 @@ export function SolvexHolographicGuide({
       if (/\b(close|hide)\b.*\b(cart|bag|checkout)\b/i.test(lower)) {
         setGestureOverride('welcome');
         onCloseCart?.();
-        speakNaturalNote('Closing the cart.', undefined, true);
+        presentDaisyReply('Closing the cart.', undefined, true);
         return;
       }
 
@@ -1188,7 +1266,7 @@ export function SolvexHolographicGuide({
         setGestureOverride('touchScreen');
         canvasRef.current?.triggerTouchRipple();
         onOpenLegal?.('privacy');
-        speakNaturalNote('Opening the SOLVEX privacy policy.', undefined, true);
+        presentDaisyReply('Opening the SOLVEX privacy policy.', undefined, true);
         return;
       }
 
@@ -1196,13 +1274,13 @@ export function SolvexHolographicGuide({
         setGestureOverride('touchScreen');
         canvasRef.current?.triggerTouchRipple();
         onOpenLegal?.('terms');
-        speakNaturalNote('Opening the SOLVEX terms of service.', undefined, true);
+        presentDaisyReply('Opening the SOLVEX terms of service.', undefined, true);
         return;
       }
 
       if (/\b(close)\b.*\b(policy|terms|modal|window)\b/i.test(lower)) {
         onOpenLegal?.(null);
-        speakNaturalNote('Closed.', undefined, true);
+        presentDaisyReply('Closed.', undefined, true);
         return;
       }
 
@@ -1222,7 +1300,7 @@ export function SolvexHolographicGuide({
         setHighlightedElement(sec.selector);
         triggerGlassTouchElement(sec.selector);
         lastGuideAnswerRef.current = sec.summary;
-        speakNaturalNote(sec.summary, () => setHighlightedElement(null), true);
+        presentDaisyReply(sec.summary, () => setHighlightedElement(null), true);
         return;
       }
 
@@ -1271,7 +1349,7 @@ export function SolvexHolographicGuide({
             topicMatch.selector
           );
 
-          speakNaturalNote(
+          presentDaisyReply(
             topicMatch.spokenAnswer,
             () => {
               setHighlightedElement(null);
@@ -1298,7 +1376,7 @@ export function SolvexHolographicGuide({
               () => triggerGlassTouchElement(sec.selector),
               sec.selector
             );
-            speakNaturalNote(sec.summary, () => setHighlightedElement(null), true);
+            presentDaisyReply(sec.summary, () => setHighlightedElement(null), true);
             return;
           }
         }
@@ -1322,7 +1400,7 @@ export function SolvexHolographicGuide({
             domMatch.element
           );
 
-          speakNaturalNote(
+          presentDaisyReply(
             domMatch.summary,
             () => {
               setHighlightedElement(null);
@@ -1372,7 +1450,7 @@ export function SolvexHolographicGuide({
         canvasRef.current?.triggerWelcomeWave();
       }
 
-      speakNaturalNote(
+      presentDaisyReply(
         response.simpleAnswer || response.answer,
         () => {
           setHighlightedElement(null);
@@ -1395,8 +1473,8 @@ export function SolvexHolographicGuide({
       scheduleIdleHabit,
       setHighlightedElement,
       smoothScrollToSection,
-      speakNaturalNote,
-      stopSynthSpeech,
+      presentDaisyReply,
+      stopDaisyReply,
       triggerGlassTouchElement,
     ]
   );
@@ -1414,7 +1492,7 @@ export function SolvexHolographicGuide({
       if (wake.woke) {
         if (wake.stopIntent && !wake.remainder) {
           pauseTourForInteraction();
-          stopSynthSpeech();
+          stopDaisyReply();
           setIsSpeaking(false);
           setGestureOverride('listen');
           scheduleIdleHabit();
@@ -1423,7 +1501,7 @@ export function SolvexHolographicGuide({
         if (wake.remainder) {
           await handleSpokenTranscript(wake.remainder);
         } else {
-          speakNaturalNote("I'm listening. Press and hold me to ask about any part of the page.");
+          presentDaisyReply("I'm listening. Press and hold me to ask about any part of the page.");
         }
         return;
       }
@@ -1434,8 +1512,8 @@ export function SolvexHolographicGuide({
       handleSpokenTranscript,
       pauseTourForInteraction,
       scheduleIdleHabit,
-      speakNaturalNote,
-      stopSynthSpeech,
+      presentDaisyReply,
+      stopDaisyReply,
     ]
   );
 
@@ -1443,7 +1521,7 @@ export function SolvexHolographicGuide({
     if (unmountedRef.current || isWalkieHoldingRef.current) return;
 
     pauseTourForInteraction();
-    stopSynthSpeech();
+    stopDaisyReply();
     if (!isAvatarVisibleRef.current) rematerializeDaisy();
 
     const Recognition = getDaisySpeechRecognitionConstructor();
@@ -1451,7 +1529,7 @@ export function SolvexHolographicGuide({
       isWalkieHoldingRef.current = false;
       isListeningRef.current = false;
       setIsListening(false);
-      speakNaturalNote(
+      presentDaisyReply(
         'Voice input is not supported by this browser. Please try a browser with built-in speech recognition.'
       );
       scheduleIdleHabit();
@@ -1488,7 +1566,7 @@ export function SolvexHolographicGuide({
         isListeningRef.current = false;
         setIsListening(false);
         recognitionRef.current = null;
-        speakNaturalNote(
+        presentDaisyReply(
           'I could not hear that. Please check microphone permission and try again.'
         );
         scheduleIdleHabit();
@@ -1523,8 +1601,8 @@ export function SolvexHolographicGuide({
     processNativeTranscript,
     rematerializeDaisy,
     scheduleIdleHabit,
-    speakNaturalNote,
-    stopSynthSpeech,
+    presentDaisyReply,
+    stopDaisyReply,
   ]);
 
   const stopWalkieTalkieAndProcess = useCallback(() => {
@@ -1575,24 +1653,53 @@ export function SolvexHolographicGuide({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       cancelWalkieRecording();
-      stopSynthSpeech();
+      stopDaisyReply();
     };
   }, [
     cancelWalkieRecording,
     startWalkieTalkieRecording,
-    stopSynthSpeech,
+    stopDaisyReply,
     stopWalkieTalkieAndProcess,
   ]);
 
-  // Initialize Daisy's unified Part 1 + Part 2 walkthrough audio tracks (zero WebAudio hijacking) & auto-play on mount
   useEffect(() => {
-    const audio1 = new Audio(DAISY_PART1_AUDIO_URL);
+    let cancelled = false;
+    void voiceAdapter.resolveWalkthroughSources().then((sources) => {
+      if (cancelled) return;
+      setWalkthroughSources(sources);
+      setWalkthroughVoiceNotice(
+        sources.part1PendingCanonicalReplacement ? DAISY_PART1_NONCANONICAL_NOTICE : null
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [voiceAdapter]);
+
+  // Initialize Daisy's Part 1 then Part 2 walkthrough audio and auto-play on mount.
+  // Canonical voice is Part 2. Default Part 1 remains until a canonical replacement URL is configured.
+  useEffect(() => {
+    const audio1 = new Audio(walkthroughSources.part1Url);
     audio1.preload = 'auto';
+    if (/^https?:/i.test(walkthroughSources.part1Url)) audio1.crossOrigin = 'anonymous';
     audioRef.current = audio1;
 
-    const audio2 = new Audio(DAISY_PART2_AUDIO_URL);
+    const audio2 = new Audio(walkthroughSources.part2Url);
     audio2.preload = 'auto';
+    if (/^https?:/i.test(walkthroughSources.part2Url)) audio2.crossOrigin = 'anonymous';
     audioPart2Ref.current = audio2;
+
+    const usesDefaultPart1 = walkthroughSources.part1Url === DAISY_DEFAULT_PART1_AUDIO_URL;
+    const usesDefaultPart2 = walkthroughSources.part2Url === DAISY_CANONICAL_PART2_AUDIO_URL;
+    walkthroughAnalyser1Ref.current = usesDefaultPart1 ? null : attachAudioAnalyser(audio1);
+    walkthroughAnalyser2Ref.current = usesDefaultPart2 ? null : attachAudioAnalyser(audio2);
+
+    const syncPart1Duration = () => {
+      if (Number.isFinite(audio1.duration) && audio1.duration > 0) {
+        part1DurationRef.current = audio1.duration;
+      }
+    };
+    audio1.addEventListener('loadedmetadata', syncPart1Duration);
 
     const handlePart1Ended = () => {
       if (walkthroughStatusRef.current !== 'playing' || !isAvatarVisibleRef.current) {
@@ -1600,10 +1707,11 @@ export function SolvexHolographicGuide({
         setIsSpeaking(false);
         return;
       }
-      // Seamlessly continue directly into Part 2 (Access Pathways, Guest Profile, Business Inquiry & Partnerships)
+      // Continue into canonical Part 2 after Part 1 ends.
       activeAudioPartRef.current = 2;
-      virtualTimeRef.current = DAISY_PART1_DURATION;
-      void attemptPlayDaisyAudio(DAISY_PART1_DURATION);
+      virtualTimeRef.current = part1DurationRef.current;
+      setWalkthroughVoiceNotice(null);
+      void attemptPlayDaisyAudio(part1DurationRef.current);
     };
 
     const handlePart2Ended = () => {
@@ -1616,7 +1724,7 @@ export function SolvexHolographicGuide({
         (audioPart2Ref.current && !audioPart2Ref.current.paused);
       if (!eitherPlaying) {
         isAudioActuallyPlayingRef.current = false;
-        if (walkthroughStatusRef.current !== 'playing' && !isSynthSpeakingRef.current) {
+        if (walkthroughStatusRef.current !== 'playing' && !isReplyActiveRef.current) {
           setIsSpeaking(false);
         }
       }
@@ -1625,6 +1733,12 @@ export function SolvexHolographicGuide({
     const handlePlay = () => {
       isAudioActuallyPlayingRef.current = true;
       setIsSpeaking(true);
+      const playingPart1 = activeAudioPartRef.current === 1;
+      setWalkthroughVoiceNotice(
+        playingPart1 && walkthroughSourcesRef.current.part1PendingCanonicalReplacement
+          ? DAISY_PART1_NONCANONICAL_NOTICE
+          : null
+      );
     };
 
     audio1.addEventListener('ended', handlePart1Ended);
@@ -1663,6 +1777,7 @@ export function SolvexHolographicGuide({
         window.removeEventListener('keydown', audioUnlockHandlerRef.current);
         audioUnlockHandlerRef.current = null;
       }
+      audio1.removeEventListener('loadedmetadata', syncPart1Duration);
       audio1.removeEventListener('ended', handlePart1Ended);
       audio1.removeEventListener('pause', handlePause);
       audio1.removeEventListener('play', handlePlay);
@@ -1671,6 +1786,10 @@ export function SolvexHolographicGuide({
       audio2.removeEventListener('play', handlePlay);
       audio1.pause();
       audio2.pause();
+      walkthroughAnalyser1Ref.current?.disconnect();
+      walkthroughAnalyser2Ref.current?.disconnect();
+      walkthroughAnalyser1Ref.current = null;
+      walkthroughAnalyser2Ref.current = null;
       audioRef.current = null;
       audioPart2Ref.current = null;
       if (smoothScrollRafRef.current !== null) {
@@ -1683,14 +1802,16 @@ export function SolvexHolographicGuide({
         window.clearTimeout(hoverTimerRef.current);
       }
       setHighlightedElement(null);
-      stopSynthSpeech();
+      stopDaisyReply();
     };
   }, [
     applyCue,
     attemptPlayDaisyAudio,
     finishWalkthrough,
     setHighlightedElement,
-    stopSynthSpeech,
+    stopDaisyReply,
+    walkthroughSources.part1Url,
+    walkthroughSources.part2Url,
   ]);
 
   // If browser autoplay is blocked, the first interaction with the introduction starts Daisy's tour.
@@ -1738,7 +1859,7 @@ export function SolvexHolographicGuide({
     const timer = window.setTimeout(() => {
       if (
         walkthroughStatusRef.current === 'playing' ||
-        isSynthSpeakingRef.current ||
+        isReplyActiveRef.current ||
         isListeningRef.current ||
         isDraggingRef.current ||
         !isAvatarVisibleRef.current
@@ -1766,7 +1887,7 @@ export function SolvexHolographicGuide({
         isDraggingRef.current ||
         pinchStateRef.current.active ||
         isListeningRef.current ||
-        isSynthSpeakingRef.current
+        isReplyActiveRef.current
       ) {
         return;
       }
@@ -1797,7 +1918,7 @@ export function SolvexHolographicGuide({
           !isAvatarVisibleRef.current ||
           isDraggingRef.current ||
           isListeningRef.current ||
-          isSynthSpeakingRef.current
+          isReplyActiveRef.current
         ) {
           return;
         }
@@ -1825,7 +1946,7 @@ export function SolvexHolographicGuide({
         window.setTimeout(() => {
           if (
             walkthroughStatusRef.current !== 'playing' &&
-            !isSynthSpeakingRef.current &&
+            !isReplyActiveRef.current &&
             !isListeningRef.current
           ) {
             setHighlightedElement(null);
@@ -1870,22 +1991,31 @@ export function SolvexHolographicGuide({
       if (walkthroughStatusRef.current === 'playing' && isAvatarVisibleRef.current) {
         let currentT = virtualTimeRef.current;
 
-        if (activeAudio && isAudioActuallyPlayingRef.current && !activeAudio.paused) {
+        if (activeAudio && isAudioActuallyPlayingRef.current && isAudioElementPlaying(activeAudio)) {
           const localT = activeAudio.currentTime;
           currentT =
-            activeAudioPartRef.current === 2 ? DAISY_PART1_DURATION + localT : localT;
+            activeAudioPartRef.current === 2 ? part1DurationRef.current + localT : localT;
           virtualTimeRef.current = currentT;
 
-          // Sample exact millisecond-synchronized lip-sync track for the currently playing audio file!
-          const tracked =
+          const sources = walkthroughSourcesRef.current;
+          const usingDefaultTrack =
             activeAudioPartRef.current === 2
-              ? sampleDaisyPart2LipSync(localT)
-              : sampleDaisyLipSync(localT);
-          canvasRef.current?.setVocalFeatures({
-            jawOpen: tracked.jawOpen,
-            lipWidth: tracked.lipWidth,
-            vocalEnergy: tracked.vocalEnergy,
-          });
+              ? sources.part2Url === DAISY_CANONICAL_PART2_AUDIO_URL
+              : sources.part1Url === DAISY_DEFAULT_PART1_AUDIO_URL;
+
+          if (usingDefaultTrack) {
+            const tracked =
+              activeAudioPartRef.current === 2
+                ? sampleDaisyPart2LipSync(localT)
+                : sampleDaisyLipSync(localT);
+            canvasRef.current?.setVocalFeatures(tracked);
+          } else {
+            const analyser =
+              activeAudioPartRef.current === 2
+                ? walkthroughAnalyser2Ref.current
+                : walkthroughAnalyser1Ref.current;
+            canvasRef.current?.setVocalFeatures(analyser?.sample() ?? IDLE_VOCAL_FEATURES);
+          }
           pushedRealFormants = true;
         } else {
           currentT += dt;
@@ -1905,13 +2035,17 @@ export function SolvexHolographicGuide({
         }
       }
 
-      // Browser speech boundary events drive Daisy's mouth while native speech is active.
-      if (!pushedRealFormants && !isSynthSpeakingRef.current) {
-        canvasRef.current?.setVocalFeatures({
-          jawOpen: 0,
-          lipWidth: 0.45,
-          vocalEnergy: 0,
-        });
+      const replyAudio = replyAudioRef.current;
+      if (!pushedRealFormants && isAudioElementPlaying(replyAudio)) {
+        canvasRef.current?.setVocalFeatures(
+          replyAnalyserRef.current?.sample() ?? IDLE_VOCAL_FEATURES
+        );
+        pushedRealFormants = true;
+      }
+
+      // Mouth stays idle whenever no Daisy audio is actually playing, including text-only replies.
+      if (!pushedRealFormants) {
+        canvasRef.current?.setVocalFeatures(IDLE_VOCAL_FEATURES);
       }
 
       // Track live viewport UV of the exact DOM element Daisy is pointing at AND keep her positioned
@@ -1922,7 +2056,7 @@ export function SolvexHolographicGuide({
         !isWalkingRef.current &&
         !isDraggingRef.current &&
         Boolean(activeTargetElementRef.current || activeTargetSelectorRef.current) &&
-        (walkthroughStatusRef.current === 'playing' || isSynthSpeakingRef.current);
+        (walkthroughStatusRef.current === 'playing' || isReplyActiveRef.current);
 
       if (shouldPointAtDom) {
         const el =
@@ -2265,8 +2399,8 @@ export function SolvexHolographicGuide({
         singleTapTimerRef.current = window.setTimeout(() => {
           singleTapTimerRef.current = null;
 
-          if (isListeningRef.current || isSynthSpeakingRef.current) {
-            stopSynthSpeech();
+          if (isListeningRef.current || isReplyActiveRef.current) {
+            stopDaisyReply();
             closeConversationWindow();
             setIsSpeaking(false);
             setHighlightedElement(null);
@@ -2283,7 +2417,7 @@ export function SolvexHolographicGuide({
           if (walkthroughStatusRef.current === 'playing') {
             audioRef.current?.pause();
             audioPart2Ref.current?.pause();
-            stopSynthSpeech();
+            stopDaisyReply();
             isProgrammaticScrollRef.current = false;
             setIsWalkingToSection(false);
             setIsSpeaking(false);
@@ -2297,7 +2431,7 @@ export function SolvexHolographicGuide({
             });
             scheduleIdleHabit();
           } else if (walkthroughStatusRef.current === 'paused') {
-            stopSynthSpeech();
+            stopDaisyReply();
             closeConversationWindow();
             walkthroughStatusRef.current = 'playing';
             setIsIdleMode(false);
@@ -2368,7 +2502,7 @@ export function SolvexHolographicGuide({
     scheduleIdleHabit,
     setHighlightedElement,
     startWalkieTalkieRecording,
-    stopSynthSpeech,
+    stopDaisyReply,
     stopWalkieTalkieAndProcess,
   ]);
 
@@ -2390,26 +2524,33 @@ export function SolvexHolographicGuide({
   }, []);
 
   return (
-    <HologramCanvas
-      ref={canvasRef}
-      state={{
-        gesture: isWalkingToSection ? 'walk' : gestureOverride,
-        isSpeaking,
-        isWalking: isWalkingToSection,
-        targetScreenX,
-        targetDepthZ,
-        reducedMotion,
-        pointerNdcX: pointerNdc.x,
-        pointerNdcY: pointerNdc.y,
-        moodSection,
-        avatarScale,
-        visible: isAvatarVisible,
-        isListening,
-        isIdle: isIdleMode,
-        facingRight,
-        pointLookStyle,
-      }}
-      ecoMode={false}
-    />
+    <>
+      <HologramCanvas
+        ref={canvasRef}
+        state={{
+          gesture: isWalkingToSection ? 'walk' : gestureOverride,
+          isSpeaking,
+          isWalking: isWalkingToSection,
+          targetScreenX,
+          targetDepthZ,
+          reducedMotion,
+          pointerNdcX: pointerNdc.x,
+          pointerNdcY: pointerNdc.y,
+          moodSection,
+          avatarScale,
+          visible: isAvatarVisible,
+          isListening,
+          isIdle: isIdleMode,
+          facingRight,
+          pointLookStyle,
+        }}
+        ecoMode={false}
+      />
+      <DaisyReplyCaption
+        text={daisyReplyText}
+        voiceUnavailable={daisyVoiceUnavailable}
+        walkthroughNotice={walkthroughVoiceNotice}
+      />
+    </>
   );
 }
