@@ -175,7 +175,11 @@ export class DaisySessionAdapter {
           text = frame.text;
           scope = typeof frame.scope === 'string' ? frame.scope : scope;
         } else if (frame.type === 'audio_chunk' && typeof frame.audioBase64 === 'string') {
-          chunks.push(decodeBase64(frame.audioBase64));
+          if (!isCanonicalF4Chunk(frame)) {
+            voiceUnavailable = true;
+          } else {
+            chunks.push(decodeBase64(frame.audioBase64));
+          }
         } else if (frame.type === 'voice_unavailable') {
           voiceUnavailable = true;
         } else if (frame.type === 'error') {
@@ -339,6 +343,19 @@ function decodeBase64(value: string): Uint8Array {
   const out = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
   return out;
+}
+
+function isCanonicalF4Chunk(frame: Record<string, unknown>): boolean {
+  if (frame.fallbackVoice != null) return false;
+  if (frame.voiceId != null && frame.voiceId !== 'F4') return false;
+  if (
+    typeof frame.contentType === 'string' &&
+    frame.contentType.length > 0 &&
+    !frame.contentType.includes('wav')
+  ) {
+    return false;
+  }
+  return true;
 }
 
 function concatBytes(chunks: Uint8Array[]): Uint8Array {

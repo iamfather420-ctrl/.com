@@ -174,7 +174,9 @@ async function runTests() {
   const guide = readFileSync(path.resolve('src/components/SolvexHolographicGuide.tsx'), 'utf8');
   assert.match(guide, /Daisy is unavailable|DAISY_UNAVAILABLE_MESSAGE/);
   assert.match(guide, /Offline page guide \(not Daisy\)/);
+  assert.match(guide, /voiceAdapter\.resolveUtterance/);
   assert.equal(guide.includes('speechSynthesis.speak'), false);
+  assert.match(adapterSource, /voiceId !== 'F4'/);
 
   console.log('ALL SIMULATED DAISY PRIVACY AND BACKEND TESTS PASSED');
 }

@@ -51,7 +51,7 @@ Turns go to the authoritative Daisy backend in Full-Build.
 
 Configure the backend origin with `VITE_DAISY_BACKEND_ORIGIN`. Default: `https://solvex-kinetic-120-clone.onrender.com`.
 
-Canonical reply audio still uses PR #23's voice adapter, or session `audio_chunk` frames when the WebSocket is live. If voice is unavailable, the reply stays text with **Voice unavailable**. Browser speech synthesis is not used.
+Canonical reply audio uses the shared `voiceAdapter.resolveUtterance` path. After PR #26 that adapter speaks through Full-Build `POST /api/daisy/voice/speak` and accepts only F4 WAV. Session `audio_chunk` frames are played only when they are canonical F4 WAV with `fallbackVoice: null`. If voice is unavailable, the reply stays text with **Voice unavailable**. Browser speech synthesis is not used.
 
 ## Privacy
 

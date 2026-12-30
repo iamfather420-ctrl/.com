@@ -376,6 +376,20 @@ function getDaisySpeechRecognitionConstructor(): DaisySpeechRecognitionConstruct
 /**
  * Strips optional address prefixes ("Hey Daisy, ...") when spoken into the walkie-talkie.
  */
+function isCanonicalWav(bytes: Uint8Array): boolean {
+  return (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x41 &&
+    bytes[10] === 0x56 &&
+    bytes[11] === 0x45
+  );
+}
+
 function parseWakePhrase(transcript: string): {
   woke: boolean;
   stopIntent: boolean;
@@ -751,13 +765,15 @@ export function SolvexHolographicGuide({
         }
       };
 
-      if (sessionAudio && sessionAudio.byteLength > 0) {
+      if (sessionAudio && sessionAudio.byteLength > 0 && isCanonicalWav(sessionAudio)) {
         const blob = new Blob([sessionAudio.slice()], { type: 'audio/wav' });
         const audioUrl = URL.createObjectURL(blob);
         void playCanonical(audioUrl, () => URL.revokeObjectURL(audioUrl));
         return;
       }
 
+      // Session audio missing or not canonical F4 WAV: use the shared voice adapter.
+      // PR #26's adapter speaks through POST /api/daisy/voice/speak and never substitutes another voice.
       void voiceAdapter.resolveUtterance(cleaned).then(async (resolution) => {
         if (myGen !== speechGenRef.current || unmountedRef.current) {
           if (resolution.kind === 'canonical-audio') resolution.revoke?.();
