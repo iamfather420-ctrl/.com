@@ -7,7 +7,7 @@ Add these rules under the static site Settings > Headers, path `/*`:
 | Header | Value |
 | --- | --- |
 | Strict-Transport-Security | `max-age=31536000; includeSubDomains` |
-| Content-Security-Policy | `default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self' 'sha256-d38RuNHyfMxBVOvwC+JHsuF4HE5rPqwjIk4wb1999pc='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob: https://solvex-kinetic-120-clone.onrender.com; connect-src 'self' https://solvex-kinetic-120-clone.onrender.com; worker-src 'self' blob:; manifest-src 'self'` |
+| Content-Security-Policy | `default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://solvex-kinetic-120-clone.onrender.com 'sha256-d38RuNHyfMxBVOvwC+JHsuF4HE5rPqwjIk4wb1999pc='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob: https://solvex-kinetic-120-clone.onrender.com; connect-src 'self' https://solvex-kinetic-120-clone.onrender.com; worker-src 'self' blob:; manifest-src 'self'` |
 | X-Frame-Options | `DENY` |
 | X-Content-Type-Options | `nosniff` |
 | Referrer-Policy | `strict-origin-when-cross-origin` |
