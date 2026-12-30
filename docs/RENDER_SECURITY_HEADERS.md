@@ -1,6 +1,6 @@
 # Render security headers for uarefake.com
 
-The live site is served as a Render static site. Static sites do not run `npm start`, and Render does not parse Cloudflare-style `_headers` files. Response headers must be configured on the Render service (Dashboard Settings > Headers) or through a linked Render Blueprint.
+The live site is served as a Render static site. Static sites do not run `npm start`, so response headers have to be set on the Render service.
 
 Add these rules under the static site Settings > Headers, path `/*`:
 
