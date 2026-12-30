@@ -37,6 +37,9 @@ for (const file of testFiles) {
     format: 'esm',
     outfile,
     logLevel: 'silent',
+    define: {
+      'import.meta.env': '{}',
+    },
   });
   const result = spawnSync(process.execPath, [outfile], {
     stdio: 'inherit',

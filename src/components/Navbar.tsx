@@ -13,6 +13,7 @@ const NAV_LINKS = [
   { label: 'About SOLVEX', href: '#about' },
   { label: 'The Technology', href: '#technology' },
   { label: 'Capabilities', href: '#capabilities' },
+  { label: 'Nonprofits', href: '#nonprofits' },
   { label: 'Contact', href: '#contact' },
 ] as const;
 
@@ -35,7 +36,7 @@ export function Navbar({ activeSection }: NavbarProps) {
 
   return (
     <header className="sticky top-0 z-50 border-b border-white/10 bg-[#050608]/88 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-6 xl:px-8">
         {/* Zone 1: Single-line Brand Wordmark */}
         <a
           href="#home"
@@ -49,7 +50,7 @@ export function Navbar({ activeSection }: NavbarProps) {
         {/* Zone 2: Clean Single-Line Primary Navigation Links */}
         <nav
           aria-label="Primary navigation"
-          className="hidden lg:flex items-center gap-7 text-sm font-medium text-slate-300"
+          className="hidden lg:flex items-center gap-4 text-sm font-medium text-slate-300 xl:gap-5"
         >
           {NAV_LINKS.map((link) => {
             const isActive = activeSection === link.href.slice(1);
@@ -74,12 +75,12 @@ export function Navbar({ activeSection }: NavbarProps) {
         </nav>
 
         {/* Zone 3: Single Primary Marketplace CTA (Desktop) & Mobile Menu Button */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <a
             href={GUEST_PREVIEW_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="hidden lg:inline-flex items-center justify-center rounded-md border border-cyan-400/40 bg-cyan-950/50 px-4 py-2 text-sm font-semibold text-cyan-200 whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-cyan-300 hover:bg-cyan-900/60"
+            className="hidden xl:inline-flex items-center justify-center rounded-md border border-cyan-400/40 bg-cyan-950/50 px-4 py-2 text-sm font-semibold text-cyan-200 whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-cyan-300 hover:bg-cyan-900/60"
           >
             Enter a Problem
           </a>
@@ -95,7 +96,7 @@ export function Navbar({ activeSection }: NavbarProps) {
             href={WORKSPACE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="hidden xl:inline-flex items-center justify-center rounded-md border border-white/20 bg-[#0A0E16]/85 px-4 py-2 text-sm font-semibold text-white whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-cyan-400/50 hover:bg-[#0F1521]"
+            className="hidden 2xl:inline-flex items-center justify-center rounded-md border border-white/20 bg-[#0A0E16]/85 px-4 py-2 text-sm font-semibold text-white whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-cyan-400/50 hover:bg-[#0F1521]"
           >
             Customer Workspace
           </a>

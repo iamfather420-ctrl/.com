@@ -44,6 +44,13 @@ export function MarketplaceSection({ products, catalogStatus = 'ready', cartCoun
             <p className="mt-4 text-base leading-7 text-slate-200">
               Only solutions that complete terminal testing, independent verification, and formal approval appear here. Candidate solutions and unverified software are never offered for purchase.
             </p>
+            <p className="mt-4 text-sm leading-6 text-slate-300">
+              Nonprofit organizations can{' '}
+              <a href="#nonprofits" className="font-medium text-cyan-300 underline-offset-2 hover:underline">
+                apply for SOLVEX for Nonprofits
+              </a>
+              . Free use is granted only after review.
+            </p>
           </div>
           {hasReleasedProducts && (
           <button type="button" onClick={onOpenCart} className="inline-flex min-h-[44px] items-center justify-center gap-2.5 self-start rounded-md border border-white/15 bg-[#0D121B] px-5 py-2.5 text-sm font-semibold text-white hover:border-cyan-400/50 hover:bg-[#121926] lg:self-auto">
