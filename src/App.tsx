@@ -22,9 +22,29 @@ import {
   isProductPurchasable,
 } from './data/catalog';
 import { parseAuthoritativePublishedCatalog } from './data/catalogValidation';
+import {
+  describeCheckoutReadiness,
+  paymentsStateFromCatalog,
+  paymentsStateFromHealth,
+  type PaymentsState,
+} from './data/checkoutState';
 
 const BANNER_URL =
   '/assets/aistudio/b76e5450b10b4a660cc24104cbb2288191e3f567563ad3f15d9edc53a1f29d7a_6be7a444.png';
+
+async function readBackendPaymentsState(catalogEndpoint: string): Promise<PaymentsState> {
+  try {
+    const healthUrl = new URL('/healthz', catalogEndpoint).toString();
+    const response = await fetch(healthUrl, {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    });
+    if (!response.ok) return 'unknown';
+    return paymentsStateFromHealth(await response.json());
+  } catch {
+    return 'unknown';
+  }
+}
 
 const SECTION_IDS = [
   'home',
@@ -48,6 +68,7 @@ export default function App() {
   const [isPortalTransitioning, setIsPortalTransitioning] = useState(false);
   const [marketplaceProducts, setMarketplaceProducts] = useState<MarketplaceProduct[]>([]);
   const [catalogStatus, setCatalogStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
+  const [paymentsState, setPaymentsState] = useState<PaymentsState>('unknown');
 
   useEffect(() => {
     const observers: IntersectionObserver[] = [];
@@ -97,15 +118,25 @@ export default function App() {
         if (!response.ok) throw new Error(`Catalog request failed: ${response.status}`);
         const payload = await response.json();
         const safeProducts = parseAuthoritativePublishedCatalog(payload);
+        let nextPayments = paymentsStateFromCatalog(payload);
+        if (nextPayments === 'unknown') {
+          nextPayments = await readBackendPaymentsState(catalogEndpoint);
+        }
         if (!cancelled) {
           setMarketplaceProducts(safeProducts);
           setCatalogStatus('ready');
+          setPaymentsState(nextPayments);
         }
       } catch (error) {
         console.error('[marketplace/catalog]', error);
+        const nextPayments = await readBackendPaymentsState(
+          import.meta.env?.VITE_SOLVEX_MARKETPLACE_CATALOG_URL?.trim() ||
+            'https://solvex-kinetic-120-clone.onrender.com/api/enterprise/marketplace/catalog'
+        );
         if (!cancelled) {
           setMarketplaceProducts([]);
           setCatalogStatus('unavailable');
+          setPaymentsState(nextPayments);
         }
       }
     };
@@ -451,6 +482,11 @@ export default function App() {
         onUpdateQuantity={handleUpdateQuantity}
         onRemoveItem={handleRemoveItem}
         onClearCart={handleClearCart}
+        checkout={describeCheckoutReadiness({
+          payments: paymentsState,
+          catalogReady: catalogStatus === 'ready',
+          purchasableItemCount: cartItems.filter((item) => isProductPurchasable(item.product)).length,
+        })}
       />
 
       {/* Privacy Policy & Terms of Service Modal */}

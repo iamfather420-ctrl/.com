@@ -6,6 +6,7 @@ import {
   formatPrice,
   isProductPurchasable,
 } from '../data/catalog';
+import type { CheckoutReadiness } from '../data/checkoutState';
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -14,6 +15,7 @@ interface CartDrawerProps {
   onUpdateQuantity: (productId: string, nextQuantity: number) => void;
   onRemoveItem: (productId: string) => void;
   onClearCart: () => void;
+  checkout: CheckoutReadiness;
 }
 
 export function CartDrawer({
@@ -23,6 +25,7 @@ export function CartDrawer({
   onUpdateQuantity,
   onRemoveItem,
   onClearCart,
+  checkout,
 }: CartDrawerProps) {
   const subtotalCents = calculateCartSubtotalCents(items);
   const hasUnavailableItem = items.some((item) => !isProductPurchasable(item.product));
@@ -56,7 +59,7 @@ export function CartDrawer({
               Marketplace Cart
             </h3>
             <p className="text-xs text-slate-400">
-              {items.length} {items.length === 1 ? 'item' : 'items'} · checkout unavailable
+              {items.length} {items.length === 1 ? 'item' : 'items'} · {checkout.label.toLowerCase()}
             </p>
           </div>
           <button
@@ -145,13 +148,10 @@ export function CartDrawer({
           )}
 
           <div className="mt-6 rounded-lg border border-amber-500/25 bg-amber-950/15 p-5">
-            <h4 className="text-xs font-semibold text-amber-300">Secure checkout is not enabled</h4>
+            <h4 className="text-xs font-semibold text-amber-300">{checkout.label}</h4>
             <p className="mt-2 text-xs leading-5 text-slate-300">
-              No payment can be taken from this cart. Checkout will remain disabled until
-              SOLVEX creates orders server-side, verifies provider capture and webhook
-              signatures, enforces idempotency, reconciles the final amount, and records
-              the resulting purchase entitlement. A browser-side payment confirmation
-              is not proof of a completed SOLVEX purchase.
+              {checkout.detail} A browser-side payment confirmation is not proof of a
+              completed SOLVEX purchase.
             </p>
           </div>
         </div>
@@ -166,11 +166,11 @@ export function CartDrawer({
           <div className="mt-4 flex flex-col gap-2.5">
             <button
               type="button"
-              disabled
-              aria-disabled="true"
+              disabled={!checkout.canStartCheckout}
+              aria-disabled={!checkout.canStartCheckout}
               className="inline-flex min-h-[44px] w-full cursor-not-allowed items-center justify-center rounded-md bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-500"
             >
-              Checkout unavailable
+              {checkout.label}
             </button>
             {items.length > 0 && (
               <button
