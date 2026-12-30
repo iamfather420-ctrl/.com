@@ -255,6 +255,25 @@ function buildPageTopics(): PageTopicEntry[] {
       gesture: 'pointLeft',
     },
 
+    // === SOLVEX FOR NONPROFITS ===
+    {
+      id: 'nonprofits-application',
+      sectionId: 'nonprofits',
+      selector: '[data-daisy-target="nonprofit-application"]',
+      title: 'SOLVEX for Nonprofits',
+      phrases: [
+        'solvex for nonprofits',
+        'nonprofit application',
+        'apply as a nonprofit',
+        'tax exempt',
+        '501c3',
+      ],
+      keywords: ['nonprofit', 'nonprofits', 'charity', 'ein', 'tax-exempt', '501c3'],
+      spokenAnswer:
+        'This is the SOLVEX for Nonprofits application. Eligible organizations can apply for reviewed access. Free use is granted only after review, and submitting the form is not automatic approval.',
+      gesture: 'present',
+    },
+
     // === ACCESS PATHWAYS: GUEST PROFILE, BUSINESS INQUIRY & PARTNERSHIP ===
     {
       id: 'guest-profile-access',
@@ -634,6 +653,7 @@ export function findLiveDomMatch(question: string): {
     'technology',
     'capabilities',
     'marketplace',
+    'nonprofits',
     'contact',
   ];
   const sectionId: WalkthroughSectionId = validSections.includes(rawId as WalkthroughSectionId)

@@ -7,6 +7,7 @@ import { SingularitySection } from './components/SingularitySection';
 import { PhilosophySection } from './components/PhilosophySection';
 import { ArchitectureSection } from './components/ArchitectureSection';
 import { MarketplaceSection } from './components/MarketplaceSection';
+import { NonprofitApplicationSection } from './components/NonprofitApplicationSection';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import { CartDrawer } from './components/CartDrawer';
 import { ContactSection } from './components/ContactSection';
@@ -33,6 +34,7 @@ const SECTION_IDS = [
   'technology',
   'capabilities',
   'marketplace',
+  'nonprofits',
   'contact',
 ] as const;
 
@@ -425,6 +427,8 @@ export default function App() {
           onSelectProduct={(product) => setSelectedProduct(product)}
           onAddToCart={handleAddToCart}
         />
+
+        <NonprofitApplicationSection onOpenPrivacy={() => setLegalDoc('privacy')} />
 
         {/* PUBLIC BUSINESS CONTACT FORM */}
         <ContactSection />

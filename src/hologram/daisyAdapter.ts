@@ -8,6 +8,7 @@ export type WalkthroughSectionId =
   | 'technology'
   | 'capabilities'
   | 'marketplace'
+  | 'nonprofits'
   | 'contact';
 
 export type HologramGesture =
@@ -143,6 +144,17 @@ export const WALKTHROUGH_STOPS: readonly WalkthroughStop[] = [
       'This is the public catalog for approved SOLVEX products. Products appear only after verification and commercial approval. To submit a problem or use the operational terminal, continue to uarefake.space.',
   },
   {
+    sectionId: 'nonprofits',
+    title: 'SOLVEX for Nonprofits',
+    panelTitle: 'Reviewed Nonprofit Access',
+    panelDetail: 'Free use is granted only after review',
+    gesture: 'present',
+    spokenText:
+      'This section is the SOLVEX for Nonprofits application. Eligible organizations can apply for reviewed access. Free use is granted only after review, and submitting the form is not automatic approval.',
+    simpleText:
+      'Nonprofits can apply here. Free use is granted only after review. Sending the form does not approve the application.',
+  },
+  {
     sectionId: 'contact',
     title: 'Public Business Inquiries',
     panelTitle: 'Business Contact & Partnership',
@@ -157,6 +169,7 @@ export const WALKTHROUGH_STOPS: readonly WalkthroughStop[] = [
 
 const SECTION_KEYWORDS: Array<{ id: WalkthroughSectionId; patterns: RegExp[] }> = [
   { id: 'marketplace', patterns: [/\b(market|marketplace|shop|store|buy|catalog|cart|paypal|products?)\b/i] },
+  { id: 'nonprofits', patterns: [/\b(nonprofits?|501\(?c\)?\(?3\)?|tax[- ]exempt|charit(?:y|ies))\b/i] },
   { id: 'contact', patterns: [/\b(contact|email|message|business inquiry|inquiries|guest portal|guest access|guest profile|problem submission|submit a problem|proof terminal|partnership|collaboration)\b/i] },
   { id: 'technology', patterns: [/\b(tech|technology|paradox|nodes?|dfrl|dh|dn|engine|seven|7[- ]stage|architecture)\b/i] },
   { id: 'philosophy', patterns: [/\b(philosophy|principles?|proof|authority|authorization|evidence|prove before power)\b/i] },
