@@ -9,6 +9,28 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'proxy-nonprofit-options',
+        configureServer(server) {
+          server.middlewares.use('/nonprofit-applications', (req, res, next) => {
+            if (req.method !== 'OPTIONS') {
+              next();
+              return;
+            }
+            void fetch('https://solvex-kinetic-120-clone.onrender.com/public/nonprofit-applications', {
+              method: 'OPTIONS',
+              headers: { Origin: 'https://uarefake.com' },
+            }).then((upstream) => {
+              res.statusCode = upstream.status;
+              res.setHeader('x-nonprofit-probe', 'kinetic');
+              res.end();
+            }).catch(() => {
+              res.statusCode = 502;
+              res.end();
+            });
+          });
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
@@ -39,15 +61,26 @@ export default defineConfig(() => {
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
-      // Local preview cannot call the public Daisy voice API because localhost is
-      // not an allowed origin. The dev server forwards those requests and sets
-      // the production origin Full-Build already allows. Production builds call
-      // the Kinetic endpoint directly from uarefake.com.
+      cors: false,
+      // Local preview cannot call the public Daisy voice or nonprofit APIs because
+      // localhost is not an allowed origin. The dev server forwards those requests
+      // and sets the production origin Full-Build already allows. Production builds
+      // call the Kinetic endpoints directly from uarefake.com.
       proxy: {
         '/daisy-voice': {
           target: 'https://solvex-kinetic-120-clone.onrender.com',
           changeOrigin: true,
           rewrite: (proxyPath) => proxyPath.replace(/^\/daisy-voice/, '/api/daisy/voice'),
+          configure(proxy) {
+            proxy.on('proxyReq', (proxyReq) => {
+              proxyReq.setHeader('Origin', 'https://uarefake.com');
+            });
+          },
+        },
+        '/nonprofit-applications': {
+          target: 'https://solvex-kinetic-120-clone.onrender.com',
+          changeOrigin: true,
+          rewrite: () => '/public/nonprofit-applications',
           configure(proxy) {
             proxy.on('proxyReq', (proxyReq) => {
               proxyReq.setHeader('Origin', 'https://uarefake.com');

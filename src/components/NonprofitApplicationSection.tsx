@@ -207,15 +207,16 @@ export function NonprofitApplicationSection({
               <div className="grid gap-5 sm:grid-cols-2">
                 <div>
                   <label htmlFor="nonprofit-country" className="block text-sm font-medium text-slate-200">
-                    Country
+                    Country <span className="text-slate-400">(ISO code, such as US)</span>
                   </label>
                   <input
                     id="nonprofit-country"
                     name="country"
                     type="text"
                     required
-                    maxLength={80}
-                    autoComplete="country-name"
+                    maxLength={2}
+                    autoComplete="country"
+                    placeholder="US"
                     value={fields.country}
                     onChange={(event) => updateField('country', event.target.value)}
                     aria-invalid={Boolean(errors.country)}
@@ -262,13 +263,12 @@ export function NonprofitApplicationSection({
 
               <div>
                 <label htmlFor="nonprofit-website" className="block text-sm font-medium text-slate-200">
-                  Website
+                  Website <span className="text-slate-400">(optional, https://)</span>
                 </label>
                 <input
                   id="nonprofit-website"
                   name="website"
                   type="url"
-                  required
                   maxLength={300}
                   autoComplete="url"
                   value={fields.website}
@@ -343,7 +343,7 @@ export function NonprofitApplicationSection({
                   name="missionSummary"
                   rows={4}
                   required
-                  maxLength={3000}
+                  maxLength={4000}
                   value={fields.missionSummary}
                   onChange={(event) => updateField('missionSummary', event.target.value)}
                   aria-invalid={Boolean(errors.missionSummary)}
@@ -366,7 +366,7 @@ export function NonprofitApplicationSection({
                   name="intendedUse"
                   rows={4}
                   required
-                  maxLength={3000}
+                  maxLength={4000}
                   value={fields.intendedUse}
                   onChange={(event) => updateField('intendedUse', event.target.value)}
                   aria-invalid={Boolean(errors.intendedUse)}
@@ -401,7 +401,7 @@ export function NonprofitApplicationSection({
                   className="mt-2 block w-full text-sm text-slate-300 file:mr-3 file:rounded-md file:border-0 file:bg-white/10 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-white"
                 />
                 <p id="nonprofit-proof-document-help" className="mt-1.5 text-xs text-slate-400">
-                  PDF, PNG, or JPEG, up to 5 MB.
+                  PDF, PNG, or JPEG, up to 512 KB.
                 </p>
                 {errors.proofDocument && (
                   <p id="nonprofit-proof-document-error" className="mt-1.5 text-xs text-rose-400">
