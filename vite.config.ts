@@ -39,6 +39,22 @@ export default defineConfig(() => {
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      // Local preview cannot call the public Daisy voice API because localhost is
+      // not an allowed origin. The dev server forwards those requests and sets
+      // the production origin Full-Build already allows. Production builds call
+      // the Kinetic endpoint directly from uarefake.com.
+      proxy: {
+        '/daisy-voice': {
+          target: 'https://solvex-kinetic-120-clone.onrender.com',
+          changeOrigin: true,
+          rewrite: (proxyPath) => proxyPath.replace(/^\/daisy-voice/, '/api/daisy/voice'),
+          configure(proxy) {
+            proxy.on('proxyReq', (proxyReq) => {
+              proxyReq.setHeader('Origin', 'https://uarefake.com');
+            });
+          },
+        },
+      },
     },
   };
 });
