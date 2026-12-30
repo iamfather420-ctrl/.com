@@ -34,6 +34,26 @@ function wavBytes(): string {
   return Buffer.from(bytes).toString('base64');
 }
 
+function wavArrayBuffer(): ArrayBuffer {
+  const bytes = Uint8Array.from(Buffer.from(wavBytes(), 'base64'));
+  return bytes.buffer;
+}
+
+function canonicalClient(overrides: Record<string, unknown> = {}) {
+  return {
+    speak: async (_text: string) => ({
+      ok: true,
+      profileId: DAISY_CANONICAL_VOICE_ID,
+      provider: 'supertonic-3',
+      voiceId: DAISY_CANONICAL_VOICE_F4,
+      sampleRateHz: 44100,
+      wavBytes: wavArrayBuffer(),
+      fallbackVoice: null,
+      ...overrides,
+    }),
+  };
+}
+
 function speakResponse(overrides: Record<string, unknown> = {}) {
   return new Response(
     JSON.stringify({
@@ -63,12 +83,7 @@ async function runTests() {
 
   const adapter = createDaisyCanonicalVoiceAdapter({
     preferCommittedPart1: false,
-    fetchImpl: (async (_input, init) => {
-      const body = JSON.parse(String(init?.body ?? '{}')) as { text?: string };
-      assert.equal(typeof body.text, 'string');
-      assert.equal('canonicalVoiceId' in body, false);
-      return speakResponse();
-    }) as typeof fetch,
+    clientLoader: async () => canonicalClient(),
   });
 
   const spoken = await adapter.resolveUtterance('Canonical reply');
@@ -89,16 +104,7 @@ async function runTests() {
 
   const unavailableAdapter = createDaisyCanonicalVoiceAdapter({
     preferCommittedPart1: false,
-    fetchImpl: (async () =>
-      new Response(
-        JSON.stringify({
-          ok: false,
-          code: 'DAISY_CANONICAL_VOICE_UNAVAILABLE',
-          fallbackVoice: null,
-          audioBase64: null,
-        }),
-        { status: 503, headers: { 'content-type': 'application/json' } }
-      )) as typeof fetch,
+    clientLoader: async () => { throw new Error('HTTP 503 DAISY_CANONICAL_VOICE_UNAVAILABLE'); },
   });
   const failed = await unavailableAdapter.resolveUtterance('Still show text');
   assert.equal(failed.kind, 'unavailable');
@@ -110,7 +116,7 @@ async function runTests() {
 
   const badGatewayAdapter = createDaisyCanonicalVoiceAdapter({
     preferCommittedPart1: false,
-    fetchImpl: (async () => new Response('', { status: 502 })) as typeof fetch,
+    clientLoader: async () => { throw new Error('HTTP 502 upstream unavailable'); },
   });
   const badGateway = await badGatewayAdapter.resolveUtterance('Still show text');
   assert.equal(badGateway.kind, 'unavailable');
@@ -124,7 +130,7 @@ async function runTests() {
 
   const wrongVoice = createDaisyCanonicalVoiceAdapter({
     preferCommittedPart1: false,
-    fetchImpl: (async () => speakResponse({ voiceId: 'nova' })) as typeof fetch,
+    clientLoader: async () => canonicalClient({ voiceId: 'nova' }),
   });
   const rejected = await wrongVoice.resolveUtterance('Do not play another voice');
   assert.equal(rejected.kind, 'unavailable');
