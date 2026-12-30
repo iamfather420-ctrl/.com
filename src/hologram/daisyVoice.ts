@@ -3,9 +3,9 @@
  *
  * The canonical voice is Supertonic 3, voice F4, served by Full-Build:
  *   GET  /api/daisy/voice/profile
- *   POST /api/daisy/voice/speak  { "text": "..." }
+ *   GET /api/daisy/voice/client, /client.mjs, /weights/*, /runtime/*
  *
- * Dynamic replies and walkthrough Part 1 use that voice. Browser
+ * Dynamic replies and walkthrough Part 1 run the pinned ONNX model locally. Browser
  * speechSynthesis and any other substitute voice are never used. If the
  * canonical endpoint returns 503, 502, or a network error, callers show the
  * reply as text with a visible "Voice unavailable" state.
@@ -75,6 +75,7 @@ export interface DaisyCanonicalVoiceAdapterConfig {
   part1Script?: string;
   fetchImpl?: typeof fetch;
   preferCommittedPart1?: boolean;
+  clientLoader?: () => Promise<DaisyCanonicalVoiceClient>;
 }
 
 interface CanonicalSpeakPayload {
@@ -95,6 +96,24 @@ interface WavPcm {
   bitsPerSample: number;
   pcm: Uint8Array;
 }
+
+type DaisyCanonicalVoiceClientResult = {
+  ok?: unknown;
+  profileId?: unknown;
+  provider?: unknown;
+  voiceId?: unknown;
+  sampleRateHz?: unknown;
+  wavBytes?: ArrayBuffer;
+  fallbackVoice?: unknown;
+};
+
+export interface DaisyCanonicalVoiceClient {
+  speak(text: string): Promise<DaisyCanonicalVoiceClientResult>;
+}
+
+type DaisyCanonicalVoiceClientModule = {
+  loadDaisyCanonicalVoiceClient(options: { apiBase: string; fetchImpl: typeof fetch }): Promise<DaisyCanonicalVoiceClient>;
+};
 
 function trimUrl(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
@@ -291,6 +310,8 @@ export class ConfigurableDaisyCanonicalVoiceAdapter implements DaisyCanonicalVoi
   private readonly part1Script: string;
   private readonly fetchImpl: typeof fetch;
   private readonly preferCommittedPart1: boolean;
+  private readonly clientLoader?: () => Promise<DaisyCanonicalVoiceClient>;
+  private clientPromise: Promise<DaisyCanonicalVoiceClient> | null = null;
   private lastSpeakFailure = 'Canonical Daisy voice is unavailable.';
 
   constructor(config: DaisyCanonicalVoiceAdapterConfig = {}) {
@@ -299,6 +320,7 @@ export class ConfigurableDaisyCanonicalVoiceAdapter implements DaisyCanonicalVoi
     this.part1Script = (config.part1Script ?? DAISY_PART1_SCRIPT).trim();
     this.fetchImpl = config.fetchImpl ?? fetch.bind(globalThis);
     this.preferCommittedPart1 = config.preferCommittedPart1 ?? true;
+    this.clientLoader = config.clientLoader;
   }
 
   private walkthroughSources(
@@ -333,57 +355,44 @@ export class ConfigurableDaisyCanonicalVoiceAdapter implements DaisyCanonicalVoi
     }
   }
 
-  private async speakChunk(text: string): Promise<Uint8Array | null> {
-    const response = await this.fetchImpl(this.endpointUrl, {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ text }),
-      cache: 'no-store',
-    });
-
-    if (!response.ok) {
-      this.lastSpeakFailure = await describeSpeakFailure(response);
-      return null;
+  private async loadClient(): Promise<DaisyCanonicalVoiceClient> {
+    if (!this.clientPromise) {
+      this.clientPromise = (async () => {
+        if (this.clientLoader) return this.clientLoader();
+        const moduleUrl = `${DAISY_CANONICAL_VOICE_ORIGIN}/api/daisy/voice/client.mjs`;
+        const clientModule = await import(/* @vite-ignore */ moduleUrl) as DaisyCanonicalVoiceClientModule;
+        return clientModule.loadDaisyCanonicalVoiceClient({
+          apiBase: DAISY_CANONICAL_VOICE_ORIGIN,
+          fetchImpl: this.fetchImpl,
+        });
+      })().catch((error) => {
+        this.clientPromise = null;
+        this.lastSpeakFailure = error instanceof Error ? error.message : 'Canonical Daisy F4 client could not be loaded.';
+        throw error;
+      });
     }
-
-    const contentType = response.headers.get('content-type') ?? '';
-    if (!contentType.includes('application/json')) {
-      this.lastSpeakFailure = `Canonical Daisy voice returned HTTP ${response.status} without JSON audio.`;
-      return null;
-    }
-
-    try {
-      const payload = (await response.json()) as CanonicalSpeakPayload;
-      const audio = canonicalAudioFromPayload(payload);
-      if (!audio) {
-        this.lastSpeakFailure =
-          typeof payload.code === 'string' && payload.code.trim()
-            ? `Canonical Daisy voice is unavailable (${payload.code}).`
-            : 'Canonical Daisy voice returned a non-canonical payload.';
-      }
-      return audio;
-    } catch {
-      this.lastSpeakFailure = 'Canonical Daisy voice returned unreadable audio.';
-      return null;
-    }
+    return this.clientPromise;
   }
 
   private async synthesizeText(text: string): Promise<Uint8Array | null> {
-    const chunks = chunkDaisySpeechText(text);
-    if (chunks.length === 0) return null;
-
-    const wavs: WavPcm[] = [];
-    for (const chunk of chunks) {
-      const bytes = await this.speakChunk(chunk);
-      if (!bytes) return null;
-      const parsed = parseWav(bytes);
-      if (!parsed) return null;
-      wavs.push(parsed);
+    const client = await this.loadClient();
+    const result = await client.speak(text);
+    if (result.ok !== true || result.fallbackVoice != null
+      || result.profileId !== DAISY_CANONICAL_VOICE_ID
+      || result.provider !== DAISY_CANONICAL_VOICE_PROVIDER
+      || result.voiceId !== DAISY_CANONICAL_VOICE_F4
+      || !(result.wavBytes instanceof ArrayBuffer)) {
+      this.lastSpeakFailure = 'Canonical Daisy client returned a non-canonical or unavailable audio payload.';
+      return null;
     }
-    return encodeWav(wavs);
+    const bytes = new Uint8Array(result.wavBytes);
+    const parsed = parseWav(bytes);
+    if (!parsed || (result.sampleRateHz && parsed.sampleRate !== result.sampleRateHz)) {
+      this.lastSpeakFailure = 'Canonical Daisy client returned invalid WAV audio.';
+      return null;
+    }
+    this.lastSpeakFailure = '';
+    return bytes;
   }
 
   public async resolveWalkthroughSources(): Promise<DaisyWalkthroughAudioSources> {
@@ -433,7 +442,7 @@ export class ConfigurableDaisyCanonicalVoiceAdapter implements DaisyCanonicalVoi
     } catch {
       return unavailable(
         cleaned,
-        'Canonical Daisy voice could not be loaded. Browser speech synthesis is not used.'
+        `${this.lastSpeakFailure || 'Canonical Daisy F4 client could not be loaded.'} Browser speech synthesis is not used.`
       );
     }
   }
