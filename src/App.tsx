@@ -12,7 +12,7 @@ import { ProductDetailModal } from './components/ProductDetailModal';
 import { CartDrawer } from './components/CartDrawer';
 import { ContactSection } from './components/ContactSection';
 import { Footer } from './components/Footer';
-import { LegalDocumentType, LegalModal } from './components/LegalModal';
+import { LegalDocumentId, LegalDocumentType, LegalModal } from './components/LegalModal';
 import { SolvexHolographicGuide } from './components/SolvexHolographicGuide';
 import type { WalkthroughSectionId } from './hologram/daisyAdapter';
 import { CAPABILITIES } from './data/solvexContent';
@@ -45,6 +45,18 @@ export default function App() {
   const [selectedProduct, setSelectedProduct] =
     useState<MarketplaceProduct | null>(null);
   const [legalDoc, setLegalDoc] = useState<LegalDocumentType>(null);
+
+  useEffect(() => {
+    const syncLegalHash = () => {
+      const hash = window.location.hash.replace('#', '');
+      if (hash === 'privacy' || hash === 'terms' || hash === 'refund' || hash === 'license') {
+        setLegalDoc(hash as LegalDocumentId);
+      }
+    };
+    syncLegalHash();
+    window.addEventListener('hashchange', syncLegalHash);
+    return () => window.removeEventListener('hashchange', syncLegalHash);
+  }, []);
   const [isPortalTransitioning, setIsPortalTransitioning] = useState(false);
   const [marketplaceProducts, setMarketplaceProducts] = useState<MarketplaceProduct[]>([]);
   const [catalogStatus, setCatalogStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
@@ -456,7 +468,12 @@ export default function App() {
       {/* Privacy Policy & Terms of Service Modal */}
       <LegalModal
         documentType={legalDoc}
-        onClose={() => setLegalDoc(null)}
+        onClose={() => {
+          setLegalDoc(null);
+          if (['#privacy', '#terms', '#refund', '#license'].includes(window.location.hash)) {
+            history.replaceState(null, '', window.location.pathname + window.location.search);
+          }
+        }}
       />
 
       {/* Interactive 3D Holographic Business Representative & Walkthrough */}

@@ -101,7 +101,10 @@ export function Footer({ onOpenLegal }: FooterProps) {
                 <li>
                   <button
                     type="button"
-                    onClick={() => onOpenLegal('privacy')}
+                    onClick={() => {
+                      window.location.hash = 'privacy';
+                      onOpenLegal('privacy');
+                    }}
                     className="text-left text-slate-400 transition-colors hover:text-white"
                   >
                     Privacy Policy
@@ -110,10 +113,37 @@ export function Footer({ onOpenLegal }: FooterProps) {
                 <li>
                   <button
                     type="button"
-                    onClick={() => onOpenLegal('terms')}
+                    onClick={() => {
+                      window.location.hash = 'terms';
+                      onOpenLegal('terms');
+                    }}
                     className="text-left text-slate-400 transition-colors hover:text-white"
                   >
                     Terms of Service
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.location.hash = 'refund';
+                      onOpenLegal('refund');
+                    }}
+                    className="text-left text-slate-400 transition-colors hover:text-white"
+                  >
+                    Refund Policy
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.location.hash = 'license';
+                      onOpenLegal('license');
+                    }}
+                    className="text-left text-slate-400 transition-colors hover:text-white"
+                  >
+                    License
                   </button>
                 </li>
               </ul>
