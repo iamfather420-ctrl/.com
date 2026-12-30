@@ -17,7 +17,8 @@ export default defineConfig(() => {
               next();
               return;
             }
-            void fetch('https://solvex-kinetic-120-clone.onrender.com/public/nonprofit-applications', {
+            const suffix = req.url && req.url !== '/' ? req.url : '';
+            void fetch(`https://solvex-kinetic-120-clone.onrender.com/public/nonprofit-applications${suffix}`, {
               method: 'OPTIONS',
               headers: { Origin: 'https://uarefake.com' },
             }).then((upstream) => {
@@ -80,7 +81,8 @@ export default defineConfig(() => {
         '/nonprofit-applications': {
           target: 'https://solvex-kinetic-120-clone.onrender.com',
           changeOrigin: true,
-          rewrite: () => '/public/nonprofit-applications',
+          rewrite: (proxyPath) =>
+            proxyPath.replace(/^\/nonprofit-applications/, '/public/nonprofit-applications'),
           configure(proxy) {
             proxy.on('proxyReq', (proxyReq) => {
               proxyReq.setHeader('Origin', 'https://uarefake.com');

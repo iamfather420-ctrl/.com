@@ -4,8 +4,15 @@ import {
   NONPROFIT_PROOF_ACCEPT,
   NonprofitApplicationErrors,
   NonprofitApplicationFields,
+  NonprofitApplicationReceipt,
   NonprofitEndpointAvailability,
+  NonprofitStatusResult,
+  fetchNonprofitApplicationStatus,
+  isTerminalNonprofitStatus,
+  loadNonprofitApplicationReceipt,
+  nextNonprofitStatusPollDelayMs,
   probeNonprofitApplicationEndpoint,
+  saveNonprofitApplicationReceipt,
   submitNonprofitApplication,
   validateNonprofitApplication,
 } from '../data/nonprofitApplication';
@@ -40,16 +47,56 @@ export function NonprofitApplicationSection({
   >('idle');
   const [statusMessage, setStatusMessage] = useState('');
   const [applicationId, setApplicationId] = useState('');
+  const [receipt, setReceipt] = useState<NonprofitApplicationReceipt | null>(null);
+  const [liveStatus, setLiveStatus] = useState<NonprofitStatusResult | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     void probeNonprofitApplicationEndpoint().then((next) => {
       if (!cancelled) setAvailability(next);
     });
+    const stored = loadNonprofitApplicationReceipt();
+    if (stored) {
+      setReceipt(stored);
+      setApplicationId(stored.applicationId);
+      setSubmitState('received');
+    }
     return () => {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!receipt) return;
+    let cancelled = false;
+    let attempt = 0;
+    let timer: number | null = null;
+
+    const poll = async () => {
+      if (cancelled) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        timer = window.setTimeout(() => {
+          void poll();
+        }, nextNonprofitStatusPollDelayMs(attempt));
+        return;
+      }
+      const result = await fetchNonprofitApplicationStatus(receipt);
+      if (cancelled) return;
+      setLiveStatus(result);
+      if (result.ok && isTerminalNonprofitStatus(result.status)) return;
+      const delay = nextNonprofitStatusPollDelayMs(attempt);
+      attempt += 1;
+      timer = window.setTimeout(() => {
+        void poll();
+      }, delay);
+    };
+
+    void poll();
+    return () => {
+      cancelled = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [receipt]);
 
   const updateField = <K extends keyof NonprofitApplicationFields>(
     key: K,
@@ -75,8 +122,15 @@ export function NonprofitApplicationSection({
     setApplicationId('');
     const result = await submitNonprofitApplication(fields);
     if (result.status === 'received') {
+      const nextReceipt = {
+        applicationId: result.applicationId,
+        statusToken: result.statusToken,
+      };
+      saveNonprofitApplicationReceipt(nextReceipt);
+      setReceipt(nextReceipt);
       setSubmitState('received');
-      setApplicationId(result.applicationId ?? '');
+      setApplicationId(result.applicationId);
+      setLiveStatus(null);
       setAvailability('open');
       return;
     }
@@ -443,7 +497,13 @@ export function NonprofitApplicationSection({
                 >
                   <Info className="mt-0.5 h-5 w-5 shrink-0 text-cyan-400" aria-hidden="true" />
                   <div>
-                    <p className="font-semibold text-white">Application received for review.</p>
+                    <p className="font-semibold text-white">
+                      {liveStatus?.ok && liveStatus.status === 'APPROVED'
+                        ? 'Application approved after review.'
+                        : liveStatus?.ok && liveStatus.status === 'REJECTED'
+                          ? 'Application was not approved.'
+                          : 'Application received for review.'}
+                    </p>
                     <p className="mt-1 text-xs leading-5 text-slate-300">
                       This receipt confirms intake only. Free use is granted only after
                       review and is not approved by this submission.
@@ -451,6 +511,23 @@ export function NonprofitApplicationSection({
                     {applicationId ? (
                       <p className="mt-2 break-all font-mono text-xs text-cyan-300">
                         Receipt: {applicationId}
+                      </p>
+                    ) : null}
+                    {liveStatus?.ok ? (
+                      <p className="mt-2 text-xs leading-5 text-slate-200">
+                        Current status: {liveStatus.status}
+                        {liveStatus.status === 'REJECTED' && liveStatus.reviewReason
+                          ? `. ${liveStatus.reviewReason}`
+                          : '.'}{' '}
+                        Approval is never automatic.
+                      </p>
+                    ) : null}
+                    {liveStatus && !liveStatus.ok ? (
+                      <p className="mt-2 text-xs leading-5 text-amber-200">{liveStatus.message}</p>
+                    ) : null}
+                    {receipt && !liveStatus ? (
+                      <p className="mt-2 text-xs leading-5 text-slate-300">
+                        Checking the live application status.
                       </p>
                     ) : null}
                   </div>

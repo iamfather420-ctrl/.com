@@ -56,15 +56,16 @@ export function DaisyPresenceControls({
   };
 
   return (
-    <div className="pointer-events-auto fixed bottom-24 left-3 z-40 w-[min(20rem,calc(100vw-1.5rem))] text-left sm:bottom-28">
+    <div className="pointer-events-auto fixed bottom-24 left-3 z-40 flex max-w-[calc(100vw-1.5rem)] items-end gap-2 text-left sm:bottom-28">
+      <div className="flex w-[min(20rem,calc(100vw-1.5rem))] shrink-0 flex-col">
       <button
         type="button"
-        className="mb-2 rounded-full border border-white/15 bg-[#050608]/92 px-3 py-1.5 font-mono text-[10px] font-semibold tracking-[0.16em] text-cyan-200 shadow-lg shadow-black/40"
+        className="mb-2 shrink-0 rounded-full border border-white/15 bg-[#050608]/92 px-3 py-1.5 font-mono text-[10px] font-semibold tracking-[0.16em] text-cyan-200 shadow-lg shadow-black/40"
         onClick={() => setOpen((value) => !value)}
       >
         DAISY PRESENCE · {state}
       </button>
-      <div className="mb-2 flex flex-wrap gap-2 text-[11px]" aria-live="polite">
+      <div className="mb-2 flex shrink-0 flex-wrap gap-2 text-[11px]" aria-live="polite">
         <span
           className={`rounded-full px-2 py-0.5 ${
             cameraActive ? 'bg-emerald-500/20 text-emerald-200' : 'bg-white/5 text-slate-400'
@@ -80,7 +81,7 @@ export function DaisyPresenceControls({
           Mic {micActive ? 'active' : micEnabled ? 'starting' : 'off'}
         </span>
       </div>
-      <form className="mb-2 flex gap-2 rounded-xl border border-white/15 bg-[#050608]/92 p-2 shadow-lg shadow-black/40" onSubmit={submit}>
+      <form className="flex shrink-0 gap-2 rounded-xl border border-white/15 bg-[#050608]/92 p-2 shadow-lg shadow-black/40" onSubmit={submit}>
         <input
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
@@ -101,8 +102,9 @@ export function DaisyPresenceControls({
           Stop
         </button>
       </form>
+      </div>
       {open ? (
-    <div className="rounded-xl border border-white/15 bg-[#050608]/92 p-3 shadow-2xl shadow-black/50 backdrop-blur-md">
+    <div className="fixed bottom-24 left-[min(46rem,calc(100vw-21.5rem))] z-40 max-h-[min(16rem,calc(100vh-12rem))] w-[min(18rem,calc(100vw-1.5rem))] overflow-y-auto rounded-xl border border-white/15 bg-[#050608]/92 p-3 shadow-2xl shadow-black/50 backdrop-blur-md sm:bottom-28">
       <div className="flex items-center justify-between gap-2">
         <p className="font-mono text-[10px] font-semibold tracking-[0.16em] text-cyan-200">
           DAISY PRESENCE
