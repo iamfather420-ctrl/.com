@@ -10,6 +10,7 @@
     />
     <meta name="theme-color" content="#050608" />
     <link rel="canonical" href="https://uarefake.com/" />
+    <link rel="preload" as="image" href="/assets/aistudio/tunnel-inner.webp" fetchpriority="high" />
     <link
       rel="icon"
       type="image/svg+xml"
@@ -37,10 +38,12 @@
     <!-- Typography: Plus Jakarta Sans (Display), DM Sans (Body), IBM Plex Mono (Tabular Specs) -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
-      rel="stylesheet"
-    />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
 
     <!-- Schema.org Structured Data -->
     <script type="application/ld+json">
@@ -64,7 +67,13 @@
     </script>
   </head>
   <body class="bg-[#050608] text-[#F1F5F9] antialiased selection:bg-blue-600/30 selection:text-cyan-200">
-    <div id="root"></div>
+    <div id="root">
+      <main style="min-height:100svh;background:#050608;color:#f1f5f9;padding:6rem 1.25rem 2rem;font-family:system-ui,sans-serif">
+        <p style="margin:0;letter-spacing:.18em;font-size:.75rem;color:#22d3ee">SOLVEX · THE INFINITE SPACE SOLUTION ENGINE</p>
+        <h1 style="margin:1.25rem 0 0;font-size:clamp(2.35rem,8vw,4rem);line-height:1.05">PROBLEMS ARE OBSOLETE.</h1>
+        <p style="margin:1rem 0 0;font-size:1.25rem;color:#e2e8f0">WHAT HAPPENS WHEN FINITE BECOMES INFINITE?</p>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

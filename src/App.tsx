@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { OpticalTunnelBackground } from './components/OpticalTunnelBackground';
@@ -13,8 +13,13 @@ import { CartDrawer } from './components/CartDrawer';
 import { ContactSection } from './components/ContactSection';
 import { Footer } from './components/Footer';
 import { LegalDocumentType, LegalModal } from './components/LegalModal';
-import { SolvexHolographicGuide } from './components/SolvexHolographicGuide';
 import type { WalkthroughSectionId } from './hologram/daisyAdapter';
+
+const SolvexHolographicGuide = lazy(() =>
+  import('./components/SolvexHolographicGuide').then((module) => ({
+    default: module.SolvexHolographicGuide,
+  }))
+);
 import { CAPABILITIES } from './data/solvexContent';
 import {
   CartItem,
@@ -24,7 +29,7 @@ import {
 import { parseAuthoritativePublishedCatalog } from './data/catalogValidation';
 
 const BANNER_URL =
-  '/assets/aistudio/b76e5450b10b4a660cc24104cbb2288191e3f567563ad3f15d9edc53a1f29d7a_6be7a444.png';
+  '/assets/aistudio/daisy-banner.webp';
 
 const SECTION_IDS = [
   'home',
@@ -48,6 +53,7 @@ export default function App() {
   const [isPortalTransitioning, setIsPortalTransitioning] = useState(false);
   const [marketplaceProducts, setMarketplaceProducts] = useState<MarketplaceProduct[]>([]);
   const [catalogStatus, setCatalogStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
+  const [daisyRequested, setDaisyRequested] = useState(false);
 
   useEffect(() => {
     const observers: IntersectionObserver[] = [];
@@ -252,6 +258,8 @@ export default function App() {
                 src={BANNER_URL}
                 alt="DAISY AI OS Coming Soon — Smarter, Safer, More Powerful — Built Upon The Infinite Space Solution Engine"
                 referrerPolicy="no-referrer"
+                loading="lazy"
+                decoding="async"
                 className="block h-auto w-full object-contain"
               />
             </div>
@@ -459,16 +467,28 @@ export default function App() {
         onClose={() => setLegalDoc(null)}
       />
 
-      {/* Interactive 3D Holographic Business Representative & Walkthrough */}
-      <div className={isPortalTransitioning ? 'daisy-portal-exit' : undefined}>
-        <SolvexHolographicGuide
-          activeSection={activeSection as WalkthroughSectionId}
-          onOpenCart={() => setIsCartOpen(true)}
-          onCloseCart={() => setIsCartOpen(false)}
-          onOpenLegal={(docType) => setLegalDoc(docType)}
-          onWalkthroughComplete={() => setIsPortalTransitioning(true)}
-        />
-      </div>
+      {/* Hologram, presence, and voice load only after the visitor asks for Daisy. */}
+      {daisyRequested ? (
+        <div className={isPortalTransitioning ? 'daisy-portal-exit' : undefined}>
+          <Suspense fallback={null}>
+            <SolvexHolographicGuide
+              activeSection={activeSection as WalkthroughSectionId}
+              onOpenCart={() => setIsCartOpen(true)}
+              onCloseCart={() => setIsCartOpen(false)}
+              onOpenLegal={(docType) => setLegalDoc(docType)}
+              onWalkthroughComplete={() => setIsPortalTransitioning(true)}
+            />
+          </Suspense>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setDaisyRequested(true)}
+          className="fixed bottom-4 right-4 z-40 inline-flex min-h-[44px] items-center rounded-md border border-cyan-400/40 bg-[#071018]/90 px-4 py-2 text-sm font-semibold text-cyan-100 shadow-lg shadow-black/40"
+        >
+          Open Daisy
+        </button>
+      )}
 
       {isPortalTransitioning && (
         <div className="portal-transition" role="status" aria-live="polite">
