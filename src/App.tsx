@@ -20,6 +20,7 @@ import {
   MarketplaceProduct,
   isProductPurchasable,
 } from './data/catalog';
+import { parseAuthoritativePublishedCatalog } from './data/catalogValidation';
 
 const BANNER_URL =
   '/assets/aistudio/b76e5450b10b4a660cc24104cbb2288191e3f567563ad3f15d9edc53a1f29d7a_6be7a444.png';
@@ -44,6 +45,7 @@ export default function App() {
   const [legalDoc, setLegalDoc] = useState<LegalDocumentType>(null);
   const [isPortalTransitioning, setIsPortalTransitioning] = useState(false);
   const [marketplaceProducts, setMarketplaceProducts] = useState<MarketplaceProduct[]>([]);
+  const [catalogStatus, setCatalogStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
 
   useEffect(() => {
     const observers: IntersectionObserver[] = [];
@@ -91,39 +93,18 @@ export default function App() {
           cache: 'no-store',
         });
         if (!response.ok) throw new Error(`Catalog request failed: ${response.status}`);
-        const payload = await response.json() as { state?: unknown; products?: unknown };
-        if (payload.state !== 'AUTHORITATIVE_PUBLISHED_CATALOG' || !Array.isArray(payload.products)) {
-          throw new Error('Authoritative catalog envelope is invalid.');
+        const payload = await response.json();
+        const safeProducts = parseAuthoritativePublishedCatalog(payload);
+        if (!cancelled) {
+          setMarketplaceProducts(safeProducts);
+          setCatalogStatus('ready');
         }
-        const allowedCategories = new Set([
-          'Approved JIT Software',
-          'Purpose-Built Business Software',
-          'SOLVEX Products',
-          'SOLVEX Services',
-        ]);
-        const safeProducts = payload.products.filter((value): value is MarketplaceProduct => {
-          if (!value || typeof value !== 'object') return false;
-          const product = value as Partial<MarketplaceProduct>;
-          return typeof product.id === 'string' &&
-            typeof product.slug === 'string' &&
-            typeof product.name === 'string' &&
-            typeof product.category === 'string' && allowedCategories.has(product.category) &&
-            typeof product.shortDescription === 'string' &&
-            typeof product.description === 'string' &&
-            Number.isSafeInteger(product.priceCents) && Number(product.priceCents) > 0 &&
-            product.currency === 'USD' &&
-            product.availability === 'available' &&
-            product.approvedForCommercialRelease === true &&
-            typeof product.purpose === 'string' &&
-            typeof product.problemAddressed === 'string' &&
-            Array.isArray(product.capabilities) &&
-            Array.isArray(product.features) &&
-            Array.isArray(product.compatibility);
-        });
-        if (!cancelled) setMarketplaceProducts(safeProducts);
       } catch (error) {
         console.error('[marketplace/catalog]', error);
-        if (!cancelled) setMarketplaceProducts([]);
+        if (!cancelled) {
+          setMarketplaceProducts([]);
+          setCatalogStatus('unavailable');
+        }
       }
     };
     void loadCatalog();
@@ -438,6 +419,7 @@ export default function App() {
         {/* SOLVEX COMMERCIAL MARKETPLACE */}
         <MarketplaceSection
           products={marketplaceProducts}
+          catalogStatus={catalogStatus}
           cartCount={totalCartCount}
           onOpenCart={() => setIsCartOpen(true)}
           onSelectProduct={(product) => setSelectedProduct(product)}

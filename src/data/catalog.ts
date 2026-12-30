@@ -1,8 +1,4 @@
-export type ProductCategory =
-  | 'Approved JIT Software'
-  | 'Purpose-Built Business Software'
-  | 'SOLVEX Products'
-  | 'SOLVEX Services';
+export type ProductCategory = string;
 
 export type ProductAvailability = 'available' | 'upcoming' | 'unavailable';
 
@@ -30,21 +26,24 @@ export interface CartItem {
   quantity: number;
 }
 
-export const MARKETPLACE_CATEGORIES: readonly ('All Offerings' | ProductCategory)[] = [
-  'All Offerings',
+export const KNOWN_MARKETPLACE_CATEGORIES = [
   'Approved JIT Software',
   'Purpose-Built Business Software',
   'SOLVEX Products',
   'SOLVEX Services',
 ] as const;
 
+export const MARKETPLACE_CATEGORIES: readonly string[] = [
+  'All Offerings',
+  ...KNOWN_MARKETPLACE_CATEGORIES,
+];
+
 /**
  * Commercially approved SOLVEX catalog.
  *
  * Intentionally empty until approved SOLVEX products and services are formally
- * cleared for commercial release. Add structured MarketplaceProduct entries here
- * (or load from an authorized catalog source once configured) without rebuilding
- * marketplace views, product detail templates, or cart state.
+ * cleared for commercial release. Live listings come only from the Full-Build
+ * published catalog endpoint.
  */
 export const CATALOG_PRODUCTS: readonly MarketplaceProduct[] = [];
 
