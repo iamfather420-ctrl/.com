@@ -3,10 +3,8 @@ import { HologramCanvas, HologramCanvasHandle } from './HologramCanvas';
 import { DaisyReplyCaption } from './DaisyReplyCaption';
 import type { ExtendedHologramGesture } from '../hologram/HologramHuman3D';
 import {
-  DAISY_LIPSYNC_DURATION,
   DAISY_PART1_DURATION,
-  sampleDaisyLipSync,
-  sampleDaisyPart2LipSync,
+  DAISY_PART2_DURATION,
 } from '../hologram/daisyLipSyncTrack';
 import {
   IDLE_VOCAL_FEATURES,
@@ -16,8 +14,7 @@ import {
 } from '../hologram/daisyAudioLipSync';
 import {
   DAISY_CANONICAL_PART2_AUDIO_URL,
-  DAISY_DEFAULT_PART1_AUDIO_URL,
-  DAISY_PART1_NONCANONICAL_NOTICE,
+  DAISY_PART1_VOICE_UNAVAILABLE_NOTICE,
   createDaisyCanonicalVoiceAdapter,
   readDaisyVoiceAdapterConfigFromEnv,
   type DaisyWalkthroughAudioSources,
@@ -30,18 +27,24 @@ import {
 } from '../hologram/daisyAdapter';
 import { findLiveDomMatch, matchAnyPageTopic } from '../hologram/pageKnowledge';
 
-// Play order is Part 1 then Part 2. Canonical Daisy voice is the Part 2 WAV.
-// Default Part 1 (daisy_part1_matched.mp3) is a different recording and is not canonical.
+// Play order is Part 1 then Part 2. Both are spoken in Daisy's canonical F4 voice.
 const DEFAULT_WALKTHROUGH_SOURCES: DaisyWalkthroughAudioSources = {
-  part1Url: DAISY_DEFAULT_PART1_AUDIO_URL,
-  part1FileName: 'daisy_part1_matched.mp3',
-  part1Canonical: false,
-  part1PendingCanonicalReplacement: true,
+  part1Url: '',
+  part1FileName: 'daisy_part1_canonical_f4.wav',
+  part1Canonical: true,
+  part1Unavailable: false,
   part2Url: DAISY_CANONICAL_PART2_AUDIO_URL,
   part2FileName: 'for-those-of-you-visiting-to-explore-a-ttsmaker.app_3aacebb3.wav',
   part2Canonical: true,
   playOrder: ['part1', 'part2'],
 };
+
+function scaledWalkthroughTime(cueTime: number, part1Duration: number): number {
+  if (cueTime <= DAISY_PART1_DURATION) {
+    return (cueTime / DAISY_PART1_DURATION) * part1Duration;
+  }
+  return part1Duration + (cueTime - DAISY_PART1_DURATION);
+}
 
 interface DaisyTimelineCue {
   time: number;
@@ -241,7 +244,7 @@ const DAISY_AUDIO_TIMELINE: readonly DaisyTimelineCue[] = [
   },
 ];
 
-const TOUR_DURATION_SECONDS = DAISY_LIPSYNC_DURATION;
+const tourDurationSeconds = (part1Duration: number) => part1Duration + DAISY_PART2_DURATION;
 const CONVERSATION_WINDOW_MS = 26000;
 
 // Concise, accurate SOLVEX voice notes for Hover & Curiosity Tracking when Daisy is paused/idle
@@ -461,6 +464,7 @@ export function SolvexHolographicGuide({
   );
   const [walkthroughSources, setWalkthroughSources] =
     useState<DaisyWalkthroughAudioSources>(DEFAULT_WALKTHROUGH_SOURCES);
+  const [walkthroughSourcesReady, setWalkthroughSourcesReady] = useState(false);
   const walkthroughSourcesRef = useRef(walkthroughSources);
   walkthroughSourcesRef.current = walkthroughSources;
   const part1DurationRef = useRef(DAISY_PART1_DURATION);
@@ -487,9 +491,7 @@ export function SolvexHolographicGuide({
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [daisyReplyText, setDaisyReplyText] = useState<string | null>(null);
   const [daisyVoiceUnavailable, setDaisyVoiceUnavailable] = useState(false);
-  const [walkthroughVoiceNotice, setWalkthroughVoiceNotice] = useState<string | null>(
-    DAISY_PART1_NONCANONICAL_NOTICE
-  );
+  const [walkthroughVoiceNotice, setWalkthroughVoiceNotice] = useState<string | null>(null);
   const [reducedMotion] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -913,7 +915,7 @@ export function SolvexHolographicGuide({
       const part1Duration = part1DurationRef.current;
       const targetGlobalT =
         typeof seekTime === 'number' && Number.isFinite(seekTime)
-          ? Math.max(0, Math.min(seekTime, TOUR_DURATION_SECONDS - 0.5))
+          ? Math.max(0, Math.min(seekTime, tourDurationSeconds(part1Duration) - 0.5))
           : virtualTimeRef.current;
 
       const usePart2 = targetGlobalT >= part1Duration;
@@ -923,10 +925,16 @@ export function SolvexHolographicGuide({
       setDaisyReplyText(null);
       setDaisyVoiceUnavailable(false);
       setWalkthroughVoiceNotice(
-        !usePart2 && walkthroughSourcesRef.current.part1PendingCanonicalReplacement
-          ? DAISY_PART1_NONCANONICAL_NOTICE
+        !usePart2 && walkthroughSourcesRef.current.part1Unavailable
+          ? DAISY_PART1_VOICE_UNAVAILABLE_NOTICE
           : null
       );
+
+      if (!usePart2 && !walkthroughSourcesRef.current.part1Url) {
+        isAudioActuallyPlayingRef.current = false;
+        setIsSpeaking(false);
+        return;
+      }
       void walkthroughAnalyser1Ref.current?.resume();
       void walkthroughAnalyser2Ref.current?.resume();
 
@@ -1665,23 +1673,32 @@ export function SolvexHolographicGuide({
   useEffect(() => {
     let cancelled = false;
     void voiceAdapter.resolveWalkthroughSources().then((sources) => {
-      if (cancelled) return;
+      if (cancelled) {
+        sources.revokePart1?.();
+        return;
+      }
       setWalkthroughSources(sources);
+      setWalkthroughSourcesReady(true);
       setWalkthroughVoiceNotice(
-        sources.part1PendingCanonicalReplacement ? DAISY_PART1_NONCANONICAL_NOTICE : null
+        sources.part1Unavailable ? DAISY_PART1_VOICE_UNAVAILABLE_NOTICE : null
       );
     });
     return () => {
       cancelled = true;
+      walkthroughSourcesRef.current.revokePart1?.();
     };
   }, [voiceAdapter]);
 
   // Initialize Daisy's Part 1 then Part 2 walkthrough audio and auto-play on mount.
-  // Canonical voice is Part 2. Default Part 1 remains until a canonical replacement URL is configured.
+  // Both parts use the canonical F4 voice. Mouth motion follows the playing audio.
   useEffect(() => {
-    const audio1 = new Audio(walkthroughSources.part1Url);
+    if (!walkthroughSourcesReady) return;
+
+    const audio1 = new Audio(walkthroughSources.part1Url || undefined);
     audio1.preload = 'auto';
-    if (/^https?:/i.test(walkthroughSources.part1Url)) audio1.crossOrigin = 'anonymous';
+    if (/^https?:/i.test(walkthroughSources.part1Url)) {
+      audio1.crossOrigin = 'anonymous';
+    }
     audioRef.current = audio1;
 
     const audio2 = new Audio(walkthroughSources.part2Url);
@@ -1689,10 +1706,10 @@ export function SolvexHolographicGuide({
     if (/^https?:/i.test(walkthroughSources.part2Url)) audio2.crossOrigin = 'anonymous';
     audioPart2Ref.current = audio2;
 
-    const usesDefaultPart1 = walkthroughSources.part1Url === DAISY_DEFAULT_PART1_AUDIO_URL;
-    const usesDefaultPart2 = walkthroughSources.part2Url === DAISY_CANONICAL_PART2_AUDIO_URL;
-    walkthroughAnalyser1Ref.current = usesDefaultPart1 ? null : attachAudioAnalyser(audio1);
-    walkthroughAnalyser2Ref.current = usesDefaultPart2 ? null : attachAudioAnalyser(audio2);
+    walkthroughAnalyser1Ref.current = walkthroughSources.part1Url
+      ? attachAudioAnalyser(audio1)
+      : null;
+    walkthroughAnalyser2Ref.current = attachAudioAnalyser(audio2);
 
     const syncPart1Duration = () => {
       if (Number.isFinite(audio1.duration) && audio1.duration > 0) {
@@ -1735,8 +1752,8 @@ export function SolvexHolographicGuide({
       setIsSpeaking(true);
       const playingPart1 = activeAudioPartRef.current === 1;
       setWalkthroughVoiceNotice(
-        playingPart1 && walkthroughSourcesRef.current.part1PendingCanonicalReplacement
-          ? DAISY_PART1_NONCANONICAL_NOTICE
+        playingPart1 && walkthroughSourcesRef.current.part1Unavailable
+          ? DAISY_PART1_VOICE_UNAVAILABLE_NOTICE
           : null
       );
     };
@@ -1812,6 +1829,7 @@ export function SolvexHolographicGuide({
     stopDaisyReply,
     walkthroughSources.part1Url,
     walkthroughSources.part2Url,
+    walkthroughSourcesReady,
   ]);
 
   // If browser autoplay is blocked, the first interaction with the introduction starts Daisy's tour.
@@ -1997,35 +2015,31 @@ export function SolvexHolographicGuide({
             activeAudioPartRef.current === 2 ? part1DurationRef.current + localT : localT;
           virtualTimeRef.current = currentT;
 
-          const sources = walkthroughSourcesRef.current;
-          const usingDefaultTrack =
+          const analyser =
             activeAudioPartRef.current === 2
-              ? sources.part2Url === DAISY_CANONICAL_PART2_AUDIO_URL
-              : sources.part1Url === DAISY_DEFAULT_PART1_AUDIO_URL;
-
-          if (usingDefaultTrack) {
-            const tracked =
-              activeAudioPartRef.current === 2
-                ? sampleDaisyPart2LipSync(localT)
-                : sampleDaisyLipSync(localT);
-            canvasRef.current?.setVocalFeatures(tracked);
-          } else {
-            const analyser =
-              activeAudioPartRef.current === 2
-                ? walkthroughAnalyser2Ref.current
-                : walkthroughAnalyser1Ref.current;
-            canvasRef.current?.setVocalFeatures(analyser?.sample() ?? IDLE_VOCAL_FEATURES);
-          }
+              ? walkthroughAnalyser2Ref.current
+              : walkthroughAnalyser1Ref.current;
+          canvasRef.current?.setVocalFeatures(analyser?.sample() ?? IDLE_VOCAL_FEATURES);
           pushedRealFormants = true;
         } else {
           currentT += dt;
           virtualTimeRef.current = currentT;
-          if (currentT >= TOUR_DURATION_SECONDS) finishWalkthrough();
+          const part1Duration = part1DurationRef.current;
+          if (
+            currentT >= part1Duration &&
+            activeAudioPartRef.current === 1 &&
+            walkthroughStatusRef.current === 'playing'
+          ) {
+            activeAudioPartRef.current = 2;
+            void attemptPlayDaisyAudio(part1Duration);
+          }
+          if (currentT >= tourDurationSeconds(part1Duration)) finishWalkthrough();
         }
 
         let targetCueIdx = 0;
+        const part1Duration = part1DurationRef.current;
         for (let i = DAISY_AUDIO_TIMELINE.length - 1; i >= 0; i--) {
-          if (currentT >= DAISY_AUDIO_TIMELINE[i].time) {
+          if (currentT >= scaledWalkthroughTime(DAISY_AUDIO_TIMELINE[i].time, part1Duration)) {
             targetCueIdx = i;
             break;
           }

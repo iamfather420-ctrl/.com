@@ -1,81 +1,120 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
+  DAISY_CANONICAL_PART1_AUDIO_FILE,
   DAISY_CANONICAL_PART2_AUDIO_URL,
-  DAISY_DEFAULT_PART1_AUDIO_URL,
-  DAISY_PART1_AUDIO_FILE,
+  DAISY_CANONICAL_VOICE_F4,
+  DAISY_CANONICAL_VOICE_ID,
+  DAISY_CANONICAL_VOICE_SPEAK_URL,
+  DAISY_LEGACY_PART1_AUDIO_FILE,
   DAISY_PART2_AUDIO_FILE,
+  chunkDaisySpeechText,
   createDaisyCanonicalVoiceAdapter,
+  defaultDaisyVoiceSpeakUrl,
 } from '../daisyVoice';
+import { DAISY_PART1_SCRIPT } from '../daisyPart1Script';
+
+function wavBytes(): string {
+  const bytes = new Uint8Array(48);
+  const write = (offset: number, text: string) => {
+    for (let i = 0; i < text.length; i += 1) bytes[offset + i] = text.charCodeAt(i);
+  };
+  write(0, 'RIFF');
+  write(8, 'WAVE');
+  write(12, 'fmt ');
+  bytes[16] = 16;
+  bytes[20] = 1;
+  bytes[22] = 1;
+  bytes[24] = 0x44;
+  bytes[25] = 0xac;
+  bytes[34] = 16;
+  write(36, 'data');
+  bytes[40] = 4;
+  return Buffer.from(bytes).toString('base64');
+}
+
+function speakResponse(overrides: Record<string, unknown> = {}) {
+  return new Response(
+    JSON.stringify({
+      ok: true,
+      profileId: DAISY_CANONICAL_VOICE_ID,
+      provider: 'supertonic-3',
+      voiceId: DAISY_CANONICAL_VOICE_F4,
+      contentType: 'audio/wav',
+      audioBase64: wavBytes(),
+      fallbackVoice: null,
+      ...overrides,
+    }),
+    { status: 200, headers: { 'content-type': 'application/json' } }
+  );
+}
 
 async function runTests() {
-  const adapter = createDaisyCanonicalVoiceAdapter();
-  const sources = await adapter.resolveWalkthroughSources();
+  assert.equal(defaultDaisyVoiceSpeakUrl('', false), DAISY_CANONICAL_VOICE_SPEAK_URL);
+  assert.equal(
+    DAISY_CANONICAL_VOICE_SPEAK_URL,
+    'https://solvex-kinetic-120-clone.onrender.com/api/daisy/voice/speak'
+  );
+  assert.ok(DAISY_PART1_SCRIPT.startsWith("Welcome, I'm Daisy"));
+  assert.ok(DAISY_PART1_SCRIPT.includes('Proof before purchase'));
+  assert.ok(chunkDaisySpeechText(DAISY_PART1_SCRIPT).every((chunk) => chunk.length <= 420));
+  assert.ok(chunkDaisySpeechText(DAISY_PART1_SCRIPT).length > 1);
 
-  assert.deepEqual(sources.playOrder, ['part1', 'part2']);
-  assert.equal(sources.part1Url, DAISY_DEFAULT_PART1_AUDIO_URL);
-  assert.equal(sources.part1FileName, DAISY_PART1_AUDIO_FILE);
-  assert.equal(sources.part1Canonical, false);
-  assert.equal(sources.part1PendingCanonicalReplacement, true);
-  assert.equal(sources.part2Url, DAISY_CANONICAL_PART2_AUDIO_URL);
-  assert.equal(sources.part2FileName, DAISY_PART2_AUDIO_FILE);
-  assert.equal(sources.part2Canonical, true);
-  assert.equal(adapter.canonicalReferenceAudioUrl, DAISY_CANONICAL_PART2_AUDIO_URL);
-
-  const unavailable = await adapter.resolveUtterance('Hello from Daisy');
-  assert.equal(unavailable.kind, 'unavailable');
-  if (unavailable.kind === 'unavailable') {
-    assert.match(unavailable.reason, /canonical Daisy audio/i);
-    assert.match(unavailable.reason, /speech synthesis is not used/i);
-  }
-
-  const swapped = createDaisyCanonicalVoiceAdapter({
-    part1AudioUrl: 'https://example.test/daisy-part1-canonical.wav',
-    part1IsCanonicalReplacement: true,
-  });
-  const swappedSources = await swapped.resolveWalkthroughSources();
-  assert.equal(swappedSources.part1Url, 'https://example.test/daisy-part1-canonical.wav');
-  assert.equal(swappedSources.part1Canonical, true);
-  assert.equal(swappedSources.part1PendingCanonicalReplacement, false);
-  assert.equal(swappedSources.part2Canonical, true);
-
-  const endpointAdapter = createDaisyCanonicalVoiceAdapter({
-    endpointUrl: 'https://example.test/canonical-voice',
-    fetchImpl: (async (input, init) => {
-      const method = (init?.method ?? 'GET').toUpperCase();
-      if (method === 'GET') {
-        return new Response(
-          JSON.stringify({
-            walkthroughPart1AudioUrl: 'https://cdn.example.test/part1-canonical.wav',
-          }),
-          { status: 200, headers: { 'content-type': 'application/json' } }
-        );
-      }
-      return new Response(JSON.stringify({ audioUrl: 'https://cdn.example.test/reply.wav' }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
+  const adapter = createDaisyCanonicalVoiceAdapter({
+    preferCommittedPart1: false,
+    fetchImpl: (async (_input, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { text?: string };
+      assert.equal(typeof body.text, 'string');
+      assert.equal('canonicalVoiceId' in body, false);
+      return speakResponse();
     }) as typeof fetch,
   });
 
-  const endpointSources = await endpointAdapter.resolveWalkthroughSources();
-  assert.equal(endpointSources.part1Url, 'https://cdn.example.test/part1-canonical.wav');
-  assert.equal(endpointSources.part1Canonical, true);
-  assert.equal(endpointSources.part2Url, DAISY_CANONICAL_PART2_AUDIO_URL);
-
-  const spoken = await endpointAdapter.resolveUtterance('Canonical reply');
+  const spoken = await adapter.resolveUtterance('Canonical reply');
   assert.equal(spoken.kind, 'canonical-audio');
   if (spoken.kind === 'canonical-audio') {
-    assert.equal(spoken.audioUrl, 'https://cdn.example.test/reply.wav');
+    assert.match(spoken.audioUrl, /^blob:/);
+    spoken.revoke?.();
   }
 
-  const failingEndpoint = createDaisyCanonicalVoiceAdapter({
-    endpointUrl: 'https://example.test/canonical-voice',
-    fetchImpl: (async () => new Response('nope', { status: 503 })) as typeof fetch,
+  const sources = await adapter.resolveWalkthroughSources();
+  assert.deepEqual(sources.playOrder, ['part1', 'part2']);
+  assert.equal(sources.part1Canonical, true);
+  assert.equal(sources.part1Unavailable, false);
+  assert.match(sources.part1Url, /^blob:/);
+  assert.equal(sources.part2Url, DAISY_CANONICAL_PART2_AUDIO_URL);
+  assert.equal(sources.part2FileName, DAISY_PART2_AUDIO_FILE);
+  sources.revokePart1?.();
+
+  const unavailableAdapter = createDaisyCanonicalVoiceAdapter({
+    preferCommittedPart1: false,
+    fetchImpl: (async () =>
+      new Response(
+        JSON.stringify({
+          ok: false,
+          code: 'DAISY_CANONICAL_VOICE_UNAVAILABLE',
+          fallbackVoice: null,
+          audioBase64: null,
+        }),
+        { status: 503, headers: { 'content-type': 'application/json' } }
+      )) as typeof fetch,
   });
-  const failed = await failingEndpoint.resolveUtterance('Still show text');
+  const failed = await unavailableAdapter.resolveUtterance('Still show text');
   assert.equal(failed.kind, 'unavailable');
+  if (failed.kind === 'unavailable') {
+    assert.match(failed.reason, /speech synthesis is not used/i);
+  }
+  const failedSources = await unavailableAdapter.resolveWalkthroughSources();
+  assert.equal(failedSources.part1Unavailable, true);
+  assert.equal(failedSources.part1Url, '');
+
+  const wrongVoice = createDaisyCanonicalVoiceAdapter({
+    preferCommittedPart1: false,
+    fetchImpl: (async () => speakResponse({ voiceId: 'nova' })) as typeof fetch,
+  });
+  const rejected = await wrongVoice.resolveUtterance('Do not play another voice');
+  assert.equal(rejected.kind, 'unavailable');
 
   const guideSource = readFileSync(
     path.resolve('src/components/SolvexHolographicGuide.tsx'),
@@ -83,11 +122,17 @@ async function runTests() {
   );
   assert.equal(guideSource.includes('speechSynthesis.speak'), false);
   assert.equal(guideSource.includes('SpeechSynthesisUtterance'), false);
-  assert.match(guideSource, /daisy_part1_matched\.mp3|DAISY_DEFAULT_PART1_AUDIO_URL/);
+  assert.equal(guideSource.includes(DAISY_LEGACY_PART1_AUDIO_FILE), false);
+  assert.match(guideSource, /attachAudioAnalyser/);
   assert.match(
     guideSource,
     /for-those-of-you-visiting-to-explore-a-ttsmaker\.app_3aacebb3\.wav|DAISY_CANONICAL_PART2_AUDIO_URL/
   );
+  assert.equal(
+    existsSync(path.resolve('public/assets/aistudio', DAISY_LEGACY_PART1_AUDIO_FILE)),
+    true
+  );
+  assert.equal(DAISY_CANONICAL_PART1_AUDIO_FILE.endsWith('.wav'), true);
 
   console.log('ALL DAISY CANONICAL VOICE ADAPTER TESTS PASSED');
 }
