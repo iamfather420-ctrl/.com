@@ -65,6 +65,7 @@ export function parseAuthoritativePublishedCatalog(
     state?: unknown;
     products?: unknown;
     execution_authorized?: unknown;
+    persistence?: unknown;
   };
   if (
     envelope.state !== AUTHORITATIVE_PUBLISHED_CATALOG_STATE ||
@@ -73,5 +74,7 @@ export function parseAuthoritativePublishedCatalog(
   ) {
     throw new Error('Authoritative catalog envelope is invalid.');
   }
+  // A reported unavailable persistence layer must not expose products.
+  if (envelope.persistence !== undefined && envelope.persistence !== 'READY') return [];
   return envelope.products.filter(isAuthoritativePublishedCatalogProduct);
 }

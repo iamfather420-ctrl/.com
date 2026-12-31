@@ -160,9 +160,9 @@ export function PublicDirectPage({ route }: { route: PublicRoute }) {
     if (canonical) {
       canonical.href = 'https://uarefake.com' + (
         route.kind === 'legal'
-          ? '/' + route.document
+          ? '/' + route.document + '.html'
           : route.kind === 'product' && route.slug
-            ? '/marketplace/products/' + encodeURIComponent(route.slug)
+            ? publicProductPath(route.slug)
             : window.location.pathname
       );
     }

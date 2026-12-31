@@ -3,7 +3,7 @@ name: Public SOLVEX Site CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, fix/public-legal-and-product-links]
 
 permissions:
   contents: read

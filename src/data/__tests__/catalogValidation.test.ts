@@ -79,6 +79,21 @@ function runTests() {
     })
   );
 
+  for (const persistence of ['MARKETPLACE_PERSISTENCE_MIGRATION_PENDING', 'UNKNOWN', null]) {
+    assert.deepEqual(parseAuthoritativePublishedCatalog({
+      state: 'AUTHORITATIVE_PUBLISHED_CATALOG',
+      products: [publishedProduct],
+      execution_authorized: false,
+      persistence,
+    }), []);
+  }
+  assert.equal(parseAuthoritativePublishedCatalog({
+    state: 'AUTHORITATIVE_PUBLISHED_CATALOG',
+    products: [publishedProduct],
+    execution_authorized: false,
+    persistence: 'READY',
+  }).length, 1);
+
   const mixed = parseAuthoritativePublishedCatalog({
     state: 'AUTHORITATIVE_PUBLISHED_CATALOG',
     products: [
