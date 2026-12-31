@@ -35,7 +35,17 @@ function safeFile(urlPath) {
 
 const server = createServer((req, res) => {
   applyPublicSiteHeaders(res);
-  const filePath = safeFile(req.url || '/');
+  let requested = (req.url || '/').split('?')[0];
+  const direct = requested.match(/^\/(privacy|terms|refund|license|store)(?:\/|\/index\.html)?$/);
+  if (direct) requested = '/' + direct[1] + '.html';
+  let filePath = null;
+  try {
+    filePath = safeFile(requested);
+  } catch {
+    res.statusCode = 400;
+    res.end('Bad request');
+    return;
+  }
   const send = (target, status = 200) => {
     const ext = path.extname(target).toLowerCase();
     res.statusCode = status;

@@ -1,5 +1,12 @@
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
+import { lazy, Suspense } from 'react';
+import { resolvePublicRoute } from './data/publicRoutes';
+
+const PublicDirectPage = lazy(() =>
+  import('./components/PublicDirectPages').then((module) => ({ default: module.PublicDirectPage }))
+);
+const directRoute = resolvePublicRoute(window.location.pathname, window.location.search);
 import './index.css';
 
 const fontHref =
@@ -9,4 +16,10 @@ fontLink.rel = 'stylesheet';
 fontLink.href = fontHref;
 document.head.appendChild(fontLink);
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(
+  directRoute ? (
+    <Suspense fallback={<p role="status" className="p-6">Loading SOLVEX page…</p>}>
+      <PublicDirectPage route={directRoute} />
+    </Suspense>
+  ) : <App />
+);

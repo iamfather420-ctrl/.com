@@ -85,6 +85,7 @@ export default function App() {
   const [isPortalTransitioning, setIsPortalTransitioning] = useState(false);
   const [marketplaceProducts, setMarketplaceProducts] = useState<MarketplaceProduct[]>([]);
   const [catalogStatus, setCatalogStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
+  const [marketplacePersistencePending, setMarketplacePersistencePending] = useState(false);
   const [daisyRequested, setDaisyRequested] = useState(false);
   const [paymentsState, setPaymentsState] = useState<PaymentsState>('unknown');
 
@@ -136,6 +137,9 @@ export default function App() {
         if (!response.ok) throw new Error(`Catalog request failed: ${response.status}`);
         const payload = await response.json();
         const safeProducts = parseAuthoritativePublishedCatalog(payload);
+        if (!cancelled) {
+          setMarketplacePersistencePending(payload.persistence === 'MARKETPLACE_PERSISTENCE_MIGRATION_PENDING');
+        }
         let nextPayments = paymentsStateFromCatalog(payload);
         if (nextPayments === 'unknown') {
           nextPayments = await readBackendPaymentsState(catalogEndpoint);
@@ -472,6 +476,7 @@ export default function App() {
         {/* SOLVEX COMMERCIAL MARKETPLACE */}
         <MarketplaceSection
           products={marketplaceProducts}
+          persistencePending={marketplacePersistencePending}
           catalogStatus={catalogStatus}
           cartCount={totalCartCount}
           onOpenCart={() => setIsCartOpen(true)}

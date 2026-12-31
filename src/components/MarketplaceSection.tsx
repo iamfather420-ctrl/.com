@@ -10,6 +10,7 @@ import {
 interface MarketplaceSectionProps {
   products: readonly MarketplaceProduct[];
   catalogStatus?: 'loading' | 'ready' | 'unavailable';
+  persistencePending?: boolean;
   cartCount: number;
   onOpenCart: () => void;
   onSelectProduct: (product: MarketplaceProduct) => void;
@@ -18,7 +19,7 @@ interface MarketplaceSectionProps {
 
 
 
-export function MarketplaceSection({ products, catalogStatus = 'ready', cartCount, onOpenCart, onSelectProduct, onAddToCart }: MarketplaceSectionProps) {
+export function MarketplaceSection({ products, catalogStatus = 'ready', persistencePending = false, cartCount, onOpenCart, onSelectProduct, onAddToCart }: MarketplaceSectionProps) {
   const [selectedCategory, setSelectedCategory] = useState<string>('All Offerings');
   const categoryTabs = useMemo(() => {
     const extras = products
@@ -52,6 +53,11 @@ export function MarketplaceSection({ products, catalogStatus = 'ready', cartCoun
               . Free use is granted only after review.
             </p>
           </div>
+          {persistencePending && (
+            <p role="status" className="mt-4 text-sm leading-6 text-amber-200">
+              Persistent marketplace storage is not ready. Publication is unavailable until that storage is ready.
+            </p>
+          )}
           {hasReleasedProducts && (
           <button type="button" onClick={onOpenCart} className="inline-flex min-h-[44px] items-center justify-center gap-2.5 self-start rounded-md border border-white/15 bg-[#0D121B] px-5 py-2.5 text-sm font-semibold text-white hover:border-cyan-400/50 hover:bg-[#121926] lg:self-auto">
             <ShoppingBag className="h-4 w-4 text-cyan-400" aria-hidden="true" />

@@ -56,6 +56,14 @@ export function LegalModal({ documentType, onClose }: LegalModalProps) {
           </button>
         </div>
 
+        <LegalDocument documentType={documentType} />
+      </div>
+    </div>
+  );
+}
+
+export function LegalDocument({ documentType }: { documentType: LegalDocumentId }) {
+  return (
         <div className="space-y-5 p-6 text-sm leading-6 text-slate-300">
           <p className="rounded-md border border-amber-400/40 bg-amber-950/30 px-3 py-2 text-xs font-semibold tracking-wide text-amber-200">
             Draft – pending owner approval. This text describes the current public site. It is not final legal advice.
@@ -65,8 +73,6 @@ export function LegalModal({ documentType, onClose }: LegalModalProps) {
           {documentType === 'refund' && <RefundDraft />}
           {documentType === 'license' && <LicenseDraft />}
         </div>
-      </div>
-    </div>
   );
 }
 

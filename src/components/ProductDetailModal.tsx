@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { publicProductPath } from '../data/publicRoutes';
 import { X } from 'lucide-react';
 import {
   MarketplaceProduct,
@@ -146,6 +147,14 @@ export function ProductDetailModal({
               </ul>
             </div>
           </div>
+
+          {product.approvedForCommercialRelease && product.availability === 'available' && (
+            <p className="mt-6 text-sm">
+              <a className="text-cyan-300 underline" href={publicProductPath(product.slug)}>
+                Direct link to this product
+              </a>
+            </p>
+          )}
 
           {/* Pricing & Purchase Action */}
           <div className="mt-8 flex flex-col gap-4 border-t border-white/10 pt-6 sm:flex-row sm:items-center sm:justify-between">
