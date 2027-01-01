@@ -13,6 +13,8 @@ const NAV_LINKS = [
   { label: 'About SOLVEX', href: '#about' },
   { label: 'The Technology', href: '#technology' },
   { label: 'Capabilities', href: '#capabilities' },
+  { label: 'Partners', href: '#partners' },
+  { label: 'Government', href: '#procurement' },
   { label: 'Nonprofits', href: '#nonprofits' },
   { label: 'Contact', href: '#contact' },
 ] as const;
