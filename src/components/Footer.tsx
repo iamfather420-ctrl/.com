@@ -89,6 +89,16 @@ export function Footer({ onOpenLegal }: FooterProps) {
                   </a>
                 </li>
                 <li>
+                  <a href="#partners" className="text-slate-400 transition-colors hover:text-white">
+                    Partner Portal
+                  </a>
+                </li>
+                <li>
+                  <a href="#procurement" className="text-slate-400 transition-colors hover:text-white">
+                    Government Procurement
+                  </a>
+                </li>
+                <li>
                   <a href="#nonprofits" className="text-slate-400 transition-colors hover:text-white">
                     SOLVEX for Nonprofits
                   </a>
